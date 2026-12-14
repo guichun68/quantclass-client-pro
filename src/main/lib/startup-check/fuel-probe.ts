@@ -16,6 +16,7 @@ import {
 import fs from "node:fs"
 import store, { CONFIG_PATH, ROCKET_STR_INFO_PATH } from "@/main/store/index.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
+import { kernelCommand } from "@/main/utils/wine-fuel.js"
 import { getKernalPath } from "@/main/utils/common.js"
 import logger from "@/main/utils/wiston.js"
 import { platform } from "@electron-toolkit/utils"
@@ -83,10 +84,11 @@ export async function runFuelProbe(
 		`[fuel-probe] ~% fuel ${args.join(" ")}（timeout=${timeoutMs}ms）`,
 	)
 
+	const launch = await kernelCommand("fuel", fuelBin, args, env)
 	return await new Promise<FuelProbeResult>((resolve) => {
 		let child: ChildProcessWithoutNullStreams
 		try {
-			child = spawn(fuelBin, args, { env })
+			child = spawn(launch.command, launch.args, launch.options)
 		} catch (e) {
 			resolve({
 				code: -1,

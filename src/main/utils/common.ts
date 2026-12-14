@@ -8,7 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { exec } from "node:child_process"
+import { usesWine } from "./wine-fuel.js"
 import { existsSync } from "node:fs"
 import fs from "node:fs/promises"
 // import { arch } from "node:os"
@@ -64,42 +64,10 @@ export const getKernalPath = async (kernel: string) => {
 	if (kernel === "rocket") throw new Error("本地版未接入券商委托")
 	let kernalPath = path.join(codePath, kernel, kernel)
 
-	if (platform.isWindows) {
-		kernalPath = `${kernalPath}.exe`
-	} else {
-		exec(`chmod +x ${kernalPath}`)
-	}
-
-	if (existsSync(kernalPath)) {
-		try {
-			await fs.chmod(kernalPath, 0o755)
-		} catch (error) {
-			logger.error(`[getKernalPath]: ${kernalPath} 内核权限设置失败: ${error}`)
-		}
-	}
-
-	return path.normalize(kernalPath)
-}
-
-/**
- * 清理旧的内核
- * @param kernel 内核名称
- * @returns 旧的内核路径
- */
-export const clearOldKernal = async (kernel: string) => {
-	const codePath = await store.getAllDataPath("code", true)
-	let kernalPath: string = path.join(codePath, kernel)
-
-	if (platform.isWindows) {
-		kernalPath = `${kernalPath}.exe`
-	}
-
-	if (existsSync(kernalPath)) {
-		try {
-			await fs.unlink(kernalPath)
-		} catch (error) {
-			logger.error(`[delKernal]: ${kernalPath} 删除失败: ${error}`)
-		}
+	if (platform.isWindows || usesWine(kernel)) {
+		kernalPath += ".exe"
+	} else if (existsSync(kernalPath)) {
+		await fs.chmod(kernalPath, 0o755)
 	}
 
 	return path.normalize(kernalPath)

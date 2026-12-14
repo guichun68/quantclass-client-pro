@@ -14,6 +14,11 @@ import { writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { promisify } from "node:util"
+import {
+	installWineFuel,
+	usesWine,
+	wineFuelRunning,
+} from "../utils/wine-fuel.js"
 import { getKernelVersion } from "@/main/core/lib.js"
 import windowManager from "@/main/lib/WindowManager.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
@@ -37,7 +42,7 @@ const execFileAsync = promisify(execFile)
 
 const clientVersion = CLIENT_VERSION
 
-const URL = `${BASE_URL}/api/data/query/client-versions`
+const VERSION_URL = `${BASE_URL}/api/data/query/client-versions`
 
 // -- 添加工具函数
 function getRandomDelay(min: number, max: number): number {
@@ -50,8 +55,8 @@ function getRandomDelay(min: number, max: number): number {
  * @throws Error
  */
 export async function fetchRemoteVersions(): Promise<AppVersions> {
-	console.log(`[version] fetch ${URL}?client=${clientVersion}`)
-	const response = await fetch(`${URL}?client=${clientVersion}`)
+	console.log(`[version] fetch ${VERSION_URL}?client=${clientVersion}`)
+	const response = await fetch(`${VERSION_URL}?client=${clientVersion}`)
 
 	if (!response.ok)
 		throw new Error(`[app] 内核版本获取失败: ${response.status}`)
@@ -127,6 +132,8 @@ export async function downloadKernal(
 	version: string,
 	downloadUrl: string,
 ) {
+	if (usesWine(kernal) && wineFuelRunning())
+		return { success: false, error: "请等待 Fuel 任务完成后再更新" }
 	const lockFileName = `update_${kernal.toLowerCase()}.app.lock`
 	if (await checkLock(lockFileName)) {
 		logger.info(`[${kernal}] 正在下载中，退出`)
@@ -140,6 +147,7 @@ export async function downloadKernal(
 	try {
 		const codeFolder = await store.getAllDataPath(["code"])
 		const kernalFolderPath = path.join(codeFolder, kernal)
+		await fs.promises.mkdir(codeFolder, { recursive: true })
 
 		if (!downloadUrl) {
 			logger.error(`[${kernal}] 下载链接为空`)
@@ -150,7 +158,7 @@ export async function downloadKernal(
 			`[${kernal}] 版本: ${version}，使用远程链接: ${downloadUrl}，保存路径: ${codeFolder}`,
 		)
 
-		const fileName = downloadUrl.split("/").pop() as string
+		const fileName = path.basename(new URL(downloadUrl).pathname)
 		const versionFileName = path.join(codeFolder, `${version}.yml`)
 		const kernalZipPath = path.join(codeFolder, fileName)
 
@@ -177,37 +185,24 @@ export async function downloadKernal(
 
 		const buffer = Buffer.from(await res.arrayBuffer())
 
-		// await Promise.all([
-		// 	writeFile(versionFileName, version),
-		// 	writeFile(kernalZipPath, buffer),
-		// ])
-
-		// 下载内核文件
-		await writeFile(kernalZipPath, buffer)
-		logger.info(`[${kernal}] 内核文件已下载到 ${kernalZipPath}`)
-
-		// 删除老内核文件夹
-		try {
-			if (fs.existsSync(kernalFolderPath)) {
-				await fs.promises.rm(kernalFolderPath, { recursive: true, force: true })
-			}
-			logger.info(`[${kernal}] 删除原内核文件夹成功`)
-		} catch {
-			logger.error(`[${kernal}] 删除原内核文件时候报错`)
-		}
-
-		// 解压zip文件，从2025年5月27日开始，所有内核采用onedir的打包方式，所以需要解压zip文件
-		// macOS 使用系统 unzip（保留可执行权限）；-q 避免文件列表撑爆默认 maxBuffer
-		if (platform.isMacOS) {
-			await execFileAsync("unzip", ["-oq", kernalZipPath, "-d", codeFolder], {
-				maxBuffer: 10 * 1024 * 1024,
-			})
+		if (usesWine(kernal)) {
+			if (wineFuelRunning()) throw new Error("Fuel 正在运行，请稍后更新")
+			const backup = await installWineFuel(codeFolder, (dir) =>
+				new AdmZip(buffer).extractAllTo(dir, true),
+			)
+			if (backup) logger.info(`[fuel] 原内核目录已备份到 ${backup}`)
 		} else {
-			const zip = new AdmZip(kernalZipPath)
-			zip.extractAllTo(codeFolder, true)
+			await writeFile(kernalZipPath, buffer)
+			await fs.promises.rm(kernalFolderPath, { recursive: true, force: true })
+			if (platform.isMacOS) {
+				await execFileAsync("unzip", ["-oq", kernalZipPath, "-d", codeFolder], {
+					maxBuffer: 10 * 1024 * 1024,
+				})
+			} else {
+				new AdmZip(kernalZipPath).extractAllTo(codeFolder, true)
+			}
+			await fs.promises.unlink(kernalZipPath)
 		}
-		await fs.promises.unlink(kernalZipPath) // 删除zip文件
-
 		logger.info(`[${kernal}] 内核文件已解压到 ${codeFolder}`)
 
 		// 更新版本信息文件，删除旧的版本文件
@@ -295,10 +290,15 @@ export async function updateKernal(
 
 	logger.info(`[${kernal}] ${downloadVersion} 下载地址: ${downloadUrl}`)
 
-	// 如果是非Windows系统，在downloadUrl的文件名中加上-mac后缀
-	if (!platform.isWindows) {
-		downloadUrl = downloadUrl.replace(/(\.[^.]+)$/, "-mac$1")
-		logger.info(`[${kernal}] 非Windows系统，下载地址调整为: ${downloadUrl}`)
+	// Linux Fuel 与 Windows 使用同一个包；仅 macOS 使用 -mac 包。
+	if (!downloadUrl) throw new Error("未找到内核下载地址")
+	if (process.platform === "linux" && !usesWine(kernal))
+		return { success: false, error: "该内核暂未适配 Linux" }
+	if (platform.isMacOS) {
+		const url = new URL(downloadUrl)
+		url.pathname = url.pathname.replace(/(\.[^.]+)$/, "-mac$1")
+		downloadUrl = url.href
+		logger.info(`[${kernal}] macOS，下载地址调整为: ${downloadUrl}`)
 	}
 	return await downloadKernal(kernal, downloadVersion, downloadUrl)
 }

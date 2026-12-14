@@ -11,11 +11,17 @@
 import {
 	type ChildProcessWithoutNullStreams,
 	type SpawnOptionsWithoutStdio,
-	exec,
 	execFileSync,
 	spawn,
 } from "node:child_process"
 import fs from "node:fs"
+import path from "node:path"
+import {
+	hasWindowsFuel,
+	kernelCommand,
+	trackWineFuel,
+	usesWine,
+} from "../utils/wine-fuel.js"
 import { updateKernal } from "@/main/core/runpy.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
 import { userStore } from "@/main/lib/userStore.js"
@@ -59,8 +65,10 @@ export class ProcessManage {
 		const createdAt = dayjs().format("YYYY-MM-DD HH:mm")
 		if (!childProcess.pid) {
 			logger.error(`[${kernel}] 创建进程失败: pid失败`)
-			return undefined
+			return usesWine(kernel) ? childProcess : undefined
 		}
+		if (usesWine(kernel))
+			childProcess.once("exit", trackWineFuel(childProcess.pid))
 		this.processes.set(childProcess.pid, {
 			child: childProcess,
 			action,
@@ -131,6 +139,22 @@ export class ProcessManage {
 
 export const process_manager = new ProcessManage()
 
+// 日志窗口按日读取文件。Wine 启动失败时 Fuel 自身还没有机会写日志。
+async function fuelNotice(message: string) {
+	try {
+		const dir = await store.getAllDataPath(["code", "data", "log"])
+		await fs.promises.mkdir(dir, { recursive: true })
+		const now = dayjs()
+		await fs.promises.appendFile(
+			path.join(dir, now.format("YYYY-MM-DD") + "_日志.log"),
+			"[客户端 " + now.format("HH:mm:ss") + "] " + message + "\n",
+			"utf8",
+		)
+	} catch (error) {
+		logger.warn("[fuel] 写入启动提示失败 " + String(error))
+	}
+}
+
 export const execBin = async (
 	args: string[],
 	action: string,
@@ -160,22 +184,25 @@ export const execBin = async (
 		if (kernel === "rocket")
 			throw new Error("本地版未接入券商委托，不能启动 Rocket")
 		const binPath = await getKernalPath(kernel)
-		const isKernalExist = fs.existsSync(binPath)
-
-		if (!isKernalExist) {
-			logger.warn(`[exec-${kernel}] 内核不存在，下载中`)
-			try {
-				await updateKernal(kernel)
-			} catch (e) {
-				logger.error(
-					`[exec-${kernel}] 内核更新失败: ${JSON.stringify(e, null, 2)}`,
+		const wine = usesWine(kernel)
+		const installed = wine
+			? await hasWindowsFuel(binPath)
+			: fs.existsSync(binPath)
+		if (!installed) {
+			if (wine)
+				await fuelNotice("缺少 Windows x64 版 Fuel，正在下载并验证内核…")
+			const result = await updateKernal(kernel)
+			if (!(wine ? await hasWindowsFuel(binPath) : fs.existsSync(binPath))) {
+				throw new Error(
+					result && "error" in result
+						? result.error
+						: "未找到可用的内核文件，请检查下载日志",
 				)
 			}
 		}
 
 		const fuelRunning = await isKernalRunning("fuel")
 		const fusionRunning = await isKernalRunning("fusion")
-		if (platform.isMacOS) exec(`chmod +x ${binPath}`)
 
 		logger.info(`[exec-${kernel}] 内核路径: ${binPath}`)
 		logger.info(
@@ -184,7 +211,7 @@ export const execBin = async (
 
 		// 仅阻止重复启动「自动更新所有数据」，允许历史数据与实时数据更新（min_data）同时执行
 		if (
-			fuelRunning &&
+			(wine || fuelRunning) &&
 			kernel === "fuel" &&
 			action === "自动更新所有数据" &&
 			process_manager.hasProcessWithAction("自动更新所有数据")
@@ -222,40 +249,35 @@ export const execBin = async (
 			"0",
 		)
 
-		return new Promise((resolve, reject) => {
-			// -- 内核目录
-			process.env.FUEL_CODE_PATH = fuelCodePath
-			// -- 客户端配置路径
-			process.env.FUEL_CLIENT_CONFIG_PATH = CONFIG_PATH
-			// -- 实盘 real_trading 路径
-			process.env.FUEL_PRO_TRADING_PATH = fuelProTradingPath
-			// -- 内核目录
-			process.env.PYTHONPATH = fuelCodePath
-			// -- 实盘 rocket 路径
-			process.env.ROCKET_STR_INFO_PATH = ROCKET_STR_INFO_PATH
-			process.env.PYTHON8 = "1"
-			process.env.PYTHONUNBUFFERED = "1"
-			process.env.PYTHONIOENCODING = "utf8"
-			process.env.USE_OPEN_SELL = useOpenSell as string
-			if (typeof extraEnv === "string") {
-				process.env.FUEL_TEMP_FILE_PATH = extraEnv
-			} else {
-				process.env.FUEL_TEMP_FILE_PATH = ""
-				if (extraEnv) Object.assign(process.env, extraEnv)
-			}
-
-			const env: NodeJS.ProcessEnv = {
-				...process.env,
-				FUEL_ACCESS_TOKEN: accessToken ?? "",
-			}
-
+		const env: NodeJS.ProcessEnv = {
+			...process.env,
+			FUEL_CODE_PATH: fuelCodePath,
+			FUEL_CLIENT_CONFIG_PATH: CONFIG_PATH,
+			FUEL_PRO_TRADING_PATH: fuelProTradingPath,
+			PYTHONPATH: fuelCodePath,
+			ROCKET_STR_INFO_PATH: ROCKET_STR_INFO_PATH,
+			PYTHON8: "1",
+			PYTHONUNBUFFERED: "1",
+			PYTHONIOENCODING: "utf8",
+			USE_OPEN_SELL: String(useOpenSell),
+			FUEL_TEMP_FILE_PATH: typeof extraEnv === "string" ? extraEnv : "",
+			...(typeof extraEnv === "object" ? extraEnv : {}),
+			FUEL_ACCESS_TOKEN: accessToken ?? "",
+		}
+		const launch = await kernelCommand(kernel, binPath, args, env)
+		if (wine) logger.info("[fuel] Wine 启动 " + binPath)
+		return await new Promise<unknown>((resolve, reject) => {
+			if (
+				wine &&
+				args[0] === "all_data" &&
+				process_manager.hasProcessWithAction(action)
+			)
+				return resolve(undefined)
 			if (canStart && !canStart()) return resolve(undefined)
 			const pythonProcess = process_manager.spawnProcess(
-				binPath,
-				args,
-				{
-					env,
-				},
+				launch.command,
+				launch.args,
+				launch.options,
 				action,
 				kernel,
 			)
@@ -271,7 +293,12 @@ export const execBin = async (
 		})
 	} catch (error) {
 		logger.error(`[exec-${kernel}] 内核 ${action} 执行时发生错误: ${error}`)
-		return
+		if (usesWine(kernel)) {
+			const message =
+				error instanceof Error ? error.message : "请查看客户端后台日志"
+			await fuelNotice("Fuel 执行失败：" + message.slice(0, 450))
+		}
+		throw error
 	}
 }
 
@@ -303,9 +330,31 @@ function handlePythonProcess<T = any>(
 		}
 	})
 
+	let lastDiagnostic = ""
+	pythonProcess.once("error", (err: NodeJS.ErrnoException) => {
+		reject(
+			usesWine(kernel) && err.code === "ENOENT"
+				? new Error("找不到 Wine，请检查 /usr/bin/wine")
+				: err,
+		)
+	})
 	pythonProcess.stderr.on("data", (data: any) => {
 		const utf8Data = `${data.toString("utf8")}`
 
+		// Wine 和动态加载器会把非致命提示写入 stderr，最终以退出码为准。
+		if (usesWine(kernel)) {
+			logger.warn("[fuel] Wine stderr: " + utf8Data)
+			const lines = utf8Data
+				.split(/\r?\n/)
+				.filter(
+					(line) =>
+						line.trim() &&
+						!line.includes("from /etc/ld.so.preload") &&
+						!/\d+%\|/.test(line),
+				)
+			if (lines.length) lastDiagnostic = lines[lines.length - 1].slice(-300)
+			return
+		}
 		const isProgressBar = utf8Data.includes("\r") || /\d+%\|/.test(utf8Data)
 		if (isProgressBar) return
 
@@ -320,7 +369,11 @@ function handlePythonProcess<T = any>(
 		if (code === 0) {
 			resolve?.()
 		} else {
-			reject?.(new Error(`[${kernel}] ${action} 进程以代码 ${code} 退出`))
+			reject?.(
+				new Error(
+					`[${kernel}] ${action} 进程以代码 ${code} 退出 ${lastDiagnostic}`,
+				),
+			)
 		}
 	})
 }
