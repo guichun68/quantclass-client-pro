@@ -40,8 +40,8 @@ export function getKernelStatus(
 	if (isUpdating && kernel === "fuel") {
 		return { level: "warn", label: "更新中" }
 	}
-	if (isAutoRocket && (kernel === "fusion" || kernel === "rocket")) {
-		return { level: "warn", label: "启动中" }
+	if (isAutoRocket && kernel === "fusion") {
+		return { level: "warn", label: "等待调度" }
 	}
 	return { level: "idle", label: "未运行" }
 }
@@ -132,7 +132,7 @@ export function TradingModuleStatusStack() {
 	return (
 		<div className="flex flex-col items-end gap-1.5 shrink-0">
 			<KernelStatusLine label="选股" kernel={researchKernel} />
-			<KernelStatusLine label="下单" kernel="rocket" />
+			<span className="text-xs text-muted-foreground">券商未接入</span>
 		</div>
 	)
 }

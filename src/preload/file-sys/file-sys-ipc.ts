@@ -15,7 +15,7 @@ import { getJsonDataFromFile } from "@/main/core/dataList.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
 import { parsePythonConfig } from "@/main/pythonRunner.js"
 import store, { rStore } from "@/main/store/index.js"
-import { killKernalByForce, sendErrorToClient } from "@/main/utils/tools.js"
+import { sendErrorToClient } from "@/main/utils/tools.js"
 import logger from "@/main/utils/wiston.js"
 import { BASE_URL, CLIENT_VERSION } from "@/main/vars.js"
 import { LIBRARY_TYPE } from "@/shared/constants.js"
@@ -190,11 +190,7 @@ async function clearRealMarketDataHandler(): Promise<void> {
 	})
 }
 
-async function killRocketHandler(): Promise<void> {
-	ipcMain.handle("kill-rocket", async () => {
-		await killKernalByForce("rocket")
-	})
-}
+
 
 async function checkDBFileHandler(): Promise<void> {
 	ipcMain.handle("check-db-file", async () => {
@@ -770,7 +766,6 @@ async function deletePeriodOffsetHandler(): Promise<void> {
 
 export const regFileSysIPC = () => {
 	openUrlHandler()
-	killRocketHandler()
 	checkDBFileHandler()
 	selectFileDirHandler()
 	openDirectoryHandler()

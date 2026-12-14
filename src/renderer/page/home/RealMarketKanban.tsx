@@ -22,8 +22,6 @@ import { NumberTicker } from "@/renderer/components/ui/number-ticker"
 import { H3 } from "@/renderer/components/ui/typography"
 // import { POSITION_INFO_PAGE } from "@/renderer/constant"
 import { usePermissionCheck } from "@/renderer/hooks"
-import { useHandleTimeTask } from "@/renderer/hooks"
-import { useMinDataSchedule } from "@/renderer/hooks"
 import { useToggleAutoRealTrading } from "@/renderer/hooks/useToggleAutoRealTrading"
 import BuyBlacklist from "@/renderer/page/trading/buy-blacklist"
 import { isMinDataUpdatingAtom, isUpdatingAtom } from "@/renderer/store"
@@ -58,8 +56,6 @@ export const RealMarketKanban = () => {
 	// const [_, setActiveTab] = useAtom(activeTabAtom)
 
 	const { isAutoRocket, handleToggleAutoRocket } = useToggleAutoRealTrading()
-	const handleTimeTask = useHandleTimeTask()
-	const { startMinDataSchedule } = useMinDataSchedule()
 	const [, setSelectModuleTimes] = useState<string[]>([])
 	// const setActiveTab = useSetAtom(realTradingTabAtom)
 
@@ -266,7 +262,7 @@ export const RealMarketKanban = () => {
 					<DialogHeader>
 						<DialogTitle className="flex items-center gap-2">
 							<Play size={20} />
-							启动自动实盘
+							启动策略调度
 						</DialogTitle>
 					</DialogHeader>
 					<div className="text-primary leading-relaxed space-y-2">
@@ -288,31 +284,19 @@ export const RealMarketKanban = () => {
 							：会根据你策略库中的配置，自动实时计算选股结果。
 						</p>
 						<p>
-							<span className="font-bold">自动交易</span>
-							：成功配置QMT后，会根据最新选股指令进行自动交易
+							<span className="font-bold">券商委托</span>
+							：本地版未接入券商，仅更新数据和计算选股结果，不会发送委托。
 						</p>
 					</div>
 					<DialogFooter>
 						<Button
 							className="hover:cursor-pointer w-full"
 							onClick={async () => {
-								if (!isUpdating) {
-									await handleTimeTask(false)
-								}
-								if (!isMinDataUpdating) {
-									await startMinDataSchedule()
-								}
-								if (!isUpdating || !isMinDataUpdating) {
-									await handleToggleAutoRocket(true, true, true)
-								} else {
-									await handleToggleAutoRocket(true)
-								}
-
-								setConfirmStartAutoTrading(false)
+								if (await handleToggleAutoRocket(true)) setConfirmStartAutoTrading(false)
 							}}
 						>
 							<Play className="h-5 w-5 mr-0.5" />
-							启动自动实盘
+							启动策略调度
 						</Button>
 					</DialogFooter>
 				</DialogContent>

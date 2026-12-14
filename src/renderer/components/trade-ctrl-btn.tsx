@@ -31,8 +31,8 @@ export default function TradeCtrlBtn({
 		<ButtonTooltip
 			content={
 				selectScheduleTimes.length > 0
-					? "点击暂停定时实盘（只在指定时间运行）"
-					: "点击暂停自动实盘"
+					? "点击暂停定时选股（只在指定时间运行）"
+					: "点击暂停策略调度"
 			}
 		>
 			<Button
@@ -42,15 +42,15 @@ export default function TradeCtrlBtn({
 				className={cn(className, "flex items-center gap-1.5")}
 			>
 				<RefreshCw className="size-4 animate-spin" />
-				暂停实盘
+				暂停调度
 			</Button>
 		</ButtonTooltip>
 	) : (
 		<ButtonTooltip
 			content={
 				selectScheduleTimes.length > 0
-					? "启动定时实盘（只在指定时间运行）"
-					: "启动自动实盘"
+					? "启动定时选股（只在指定时间运行）"
+					: "启动策略调度"
 			}
 		>
 			<Button
@@ -59,13 +59,13 @@ export default function TradeCtrlBtn({
 					if (onClick) {
 						onClick(e)
 					} else {
-						handleToggleAutoRocket(false, true)
+						handleToggleAutoRocket(true)
 					}
 				}}
 				size={size as "sm" | "default" | "lg" | "icon"}
 				className={className}
 			>
-				<Play className="mr-2 size-4" /> 启动实盘
+				<Play className="mr-2 size-4" /> 启动实盘调度
 			</Button>
 		</ButtonTooltip>
 	)

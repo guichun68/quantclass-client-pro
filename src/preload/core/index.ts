@@ -22,8 +22,22 @@ export const coreIPC = {
 	syncNetworkStatus: (isOnline: boolean) => {
 		ipcRenderer.send("sync-network-status", isOnline)
 	},
-	setAutoTrading: (isAutoTrading: boolean) => {
-		ipcRenderer.invoke("set-auto-trading", isAutoTrading)
+	scheduleSnapshot: () =>
+		ipcRenderer.invoke("schedule-snapshot") as Promise<{
+			selection: boolean
+			history: boolean
+			minutes: boolean
+		}>,
+	onSelectionPaused: (cb: (reason: string) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, reason: string) =>
+			cb(reason)
+		ipcRenderer.on("selection-paused", listener)
+		return () => {
+			ipcRenderer.removeListener("selection-paused", listener)
+		}
+	},
+	setAutoTrading: (isAutoTrading: boolean, mode: "fast" | "stable") => {
+		return ipcRenderer.invoke("set-auto-trading", isAutoTrading, mode)
 	},
 	toggleMinDataSchedule: (options: {
 		isOn: boolean

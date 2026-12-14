@@ -43,14 +43,14 @@ export function RealConfigDialog() {
 				<DialogHeader>
 					<DialogTitle className="flex items-center">
 						<TvMinimalPlay className="mr-2" size={22} />
-						<span>实盘配置</span>
+						<span>当前账户 · 账户 A（主账户）</span>
 					</DialogTitle>
 				</DialogHeader>
 				<Tabs value={tab} onValueChange={setTab} className="w-full">
 					<TabsList className="grid w-full grid-cols-3">
 						<TabsTrigger value="config" className="gap-1">
 							<Settings className="size-4" />
-							实盘配置
+							运行配置
 						</TabsTrigger>
 						<TabsTrigger value="qmt" className="gap-1">
 							<Monitor className="size-4" />

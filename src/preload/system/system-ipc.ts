@@ -12,7 +12,6 @@ import { getAppAndKernalVersions } from "@/main/core/lib.js"
 import { checkRemoteVersions, updateKernal } from "@/main/core/runpy.js"
 import windowManager from "@/main/lib/WindowManager.js"
 import { process_manager } from "@/main/lib/process.js"
-import { killAllKernalByForce, killKernalByForce } from "@/main/utils/tools.js"
 import { log } from "@/main/utils/wiston.js"
 import type { KernalType } from "@/shared/types/index.js"
 import { electronApp, platform } from "@electron-toolkit/utils"
@@ -82,10 +81,7 @@ function handleMonitorProcess() {
 function handleCheckKernalRunning() {
 	ipcMain.handle(
 		"check-kernal-running",
-		async (
-			_event,
-			kernals: KernalType[] = ["rocket"],
-		) => {
+		async (_event, kernals: KernalType[] = ["rocket"]) => {
 			const { isAnyKernalBusy } = await import("@/main/utils/tools.js")
 			return await isAnyKernalBusy(kernals)
 		},
@@ -99,18 +95,15 @@ function handleKillProcess() {
 }
 
 function handleKillAllKernals() {
-	ipcMain.handle("kill-all-kernals", async (_event, byForce = false) => {
-		return await killAllKernalByForce(byForce)
+	ipcMain.handle("kill-all-kernals", async () => {
+		return process_manager.stopOwned()
 	})
 }
 
 function handleKillKernal() {
-	ipcMain.handle(
-		"kill-kernal",
-		async (_event, kernal: KernalType, byForce = false) => {
-			return await killKernalByForce(kernal, byForce)
-		},
-	)
+	ipcMain.handle("kill-kernal", async (_event, kernal: KernalType) => {
+		return process_manager.stopOwned(kernal)
+	})
 }
 
 function handleRendererLog() {

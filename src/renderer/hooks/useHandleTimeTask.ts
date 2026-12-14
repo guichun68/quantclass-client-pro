@@ -59,7 +59,7 @@ export const useHandleTimeTask = () => {
 		const { pauseInfo, successInfo } = { ...DEFAULT_MESSAGES, ...messages }
 
 		try {
-			toggleHandler(!isPause)
+			await toggleHandler(!isPause)
 			setIsUpdating(!isPause)
 			toast.dismiss()
 

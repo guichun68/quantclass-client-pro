@@ -27,7 +27,7 @@ import type {
 	SelectStgFormData,
 	SelectStgFormProps,
 } from "@/renderer/page/strategy/types"
-import { SelectStgFormSchema } from "@/renderer/schemas/strategy"
+import { SelectStgFormSchema, StockTimingSchema } from "@/renderer/schemas/strategy"
 import { rebTimeConfigAtom } from "@/renderer/store/storage"
 import { Input } from "@heroui/input"
 import { Select, SelectItem, SelectSection } from "@heroui/select"
@@ -89,6 +89,7 @@ export function SelectStgForm({
 	// 初始化 signalTime 状态
 	const [signalTime, setSignalTime] = useState<string>()
 
+	const regions = form.watch("stock_timing")
 	const timing = form.getValues("timing")
 	const override = form.getValues("override")
 
@@ -1003,6 +1004,34 @@ export function SelectStgForm({
 								</FormItem>
 							)}
 						/>
+						<section className="rounded-lg border p-3 space-y-2 text-sm">
+							<strong>分区个股择时（{Object.keys(regions ?? {}).length} 个分区）</strong>
+							<p className="text-xs text-muted-foreground">导入仅含 stock_timing 的 JSON 文件。保存后替换当前策略的分区配置，回测与实盘共用此策略库。</p>
+							<input type="file" accept=".json" aria-label="导入分区个股择时" onChange={async (event) => {
+								const file = event.target.files?.[0]
+								event.target.value = ""
+								if (!file) return
+								try {
+									const input = JSON.parse(await file.text())
+									const parsed = StockTimingSchema.parse(input.stock_timing)
+									if (!Object.keys(parsed).length) throw new Error()
+									if (form.getValues("stock_timing_list")?.some(item => item.filter_list?.length)) {
+										toast.error("旧列表已含分组过滤条件，不能同时使用分区择时")
+										return
+									}
+									form.setValue("stock_timing", parsed, { shouldDirty: true })
+									toast.success("分区已读取，请核对后保存")
+								} catch {
+									toast.error("请检查 JSON 中的 stock_timing 分区和 timing_list")
+								}
+							}} />
+							{Object.entries(regions ?? {}).map(([key, region]) => (
+								<details key={key}>
+									<summary className="cursor-pointer">{key} · {region.timing_list.length} 个信号</summary>
+									<pre className="max-h-64 overflow-auto text-xs">{JSON.stringify(region, null, 2)}</pre>
+								</details>
+							))}
+						</section>
 						<FormField
 							control={form.control}
 							name="stock_timing_list"

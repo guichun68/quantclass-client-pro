@@ -41,7 +41,6 @@ export const dataIPC = {
 
 	// 状态查询
 	fetchRocketStatus: () => ipcRenderer.invoke("fetch-rocket-status"),
-	killRocket: () => ipcRenderer.invoke("kill-rocket"),
 	fetchFuelStatus: () => ipcRenderer.invoke("fuel-status"),
 
 	// 产品状态

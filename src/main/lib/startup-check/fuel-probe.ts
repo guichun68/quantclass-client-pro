@@ -19,9 +19,6 @@ import { tokenStore } from "@/main/lib/tokenStore.js"
 import { getKernalPath } from "@/main/utils/common.js"
 import logger from "@/main/utils/wiston.js"
 import { platform } from "@electron-toolkit/utils"
-import Store from "electron-store"
-
-const _store = new Store()
 
 export interface FuelProbeResult {
 	// -- -1 表示进程未启动成功（如二进制不存在、spawn 失败、超时被 kill）
@@ -61,10 +58,10 @@ export async function runFuelProbe(
 
 	const fuelCodePath = await store.getAllDataPath(["code"])
 	const fuelProTradingPath = await store.getAllDataPath(["real_trading"])
-	const useOpenSell = _store.get(
+	const useOpenSell = (await store.getValue(
 		"real_market_config.use_open_sell",
 		"0",
-	) as string
+	)) as string
 	const accessToken = await tokenStore.getAccessToken()
 
 	const env: NodeJS.ProcessEnv = {

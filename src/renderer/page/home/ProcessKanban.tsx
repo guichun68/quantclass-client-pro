@@ -58,9 +58,6 @@ export const ProcessKanban = () => {
 				{canRealTrading && isMember && (
 					<ProcessCard data={data} kernel="fusion" />
 				)}
-				{canRealTrading && isMember && (
-					<ProcessCard data={data} kernel="rocket" />
-				)}
 			</div>
 		</div>
 	)
@@ -123,8 +120,7 @@ export const ProcessCard = ({
 	// 获取是否启动fuel或者fusion或者rocket
 	const isInitializing = useMemo(() => {
 		return (
-			(isUpdating && kernel === "fuel") ||
-			(isAutoRocket && (kernel === "fusion" || kernel === "rocket"))
+			(isUpdating && kernel === "fuel") || (isAutoRocket && kernel === "fusion")
 		)
 	}, [isUpdating, isAutoRocket, kernel])
 

@@ -241,7 +241,7 @@ export default function StgImportButton() {
 							onClick={async (e) => {
 								e.preventDefault()
 								e.stopPropagation()
-								handleToggleAutoRocket(false, true, true)
+								handleToggleAutoRocket(false)
 								// setStoreValue("auto_real_trading", false) // 关闭自动实盘
 								const res = await selectFile({
 									filters: [{ name: "python", extensions: ["py"] }],
@@ -276,7 +276,7 @@ export default function StgImportButton() {
 							variant={"destructive"}
 							onClick={async () => {
 								resetSelectStgList() // 清空策略库
-								handleToggleAutoRocket(false, true, true).then(() => {
+								handleToggleAutoRocket(false).then(() => {
 									setDeleteOpen(false)
 									toast.success("清空成功")
 								})

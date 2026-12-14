@@ -16,7 +16,7 @@ import { useMemo, useState } from "react"
 
 const {
 	checkStartupNetwork,
-	checkStartupQmtConnect,
+	checkStartupQmtConfig,
 	checkDataConsistencyAnalyze,
 	checkDataConsistencyAlign,
 } = window.electronAPI
@@ -101,9 +101,9 @@ export function StartupCheckLauncher() {
 			},
 			{
 				id: "qmt",
-				title: "QMT 连通性",
+				title: "策略调度配置",
 				run: async () => {
-					const res = await checkStartupQmtConnect()
+					const res = await checkStartupQmtConfig()
 					return {
 						ok: res.ok,
 						detail: res.detail ?? res.message,

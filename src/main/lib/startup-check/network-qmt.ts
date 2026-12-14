@@ -8,7 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { runFuelProbe } from "@/main/lib/startup-check/fuel-probe.js"
+import { checkPlanAConfig } from "../plan-a.js"
 import logger from "@/main/utils/wiston.js"
 import { platform } from "@electron-toolkit/utils"
 
@@ -78,82 +78,23 @@ export async function checkNetworkConnectivity(): Promise<StartupCheckResult> {
 	}
 }
 
-// -- QMT 连通性探测，根据退出码判定连通性
-const QMT_PROBE_TIMEOUT_MS = 10_000
-
-export async function checkQmtConnect(): Promise<StartupCheckResult> {
+export async function checkQmtConfig(): Promise<StartupCheckResult> {
 	const start = Date.now()
-
-	if (!platform.isWindows) {
-		const durationMs = Date.now() - start
-		logger.info("[startup-check] 非 Windows 平台，跳过 QMT 连通性检测")
+	try {
+		if (!platform.isWindows) throw new Error("仅 Windows 支持实盘策略调度")
+		checkPlanAConfig()
 		return {
 			ok: true,
-			message: "非 Windows 平台，已跳过",
-			detail: "QMT 仅支持 Windows 平台",
-			durationMs,
+			message: "本地配置完整",
+			detail: "已检查账户配置、QMT 目录及数据和选股内核。未连接券商。",
+			durationMs: Date.now() - start,
 		}
-	}
-
-	const probe = await runFuelProbe(["qmt_connect_check"], {
-		timeoutMs: QMT_PROBE_TIMEOUT_MS,
-	})
-	const durationMs = Date.now() - start
-
-	// -- 内核未安装 / spawn 失败 / 超时
-	if (probe.code < 0) {
-		const detail = probe.error ?? "fuel 探测失败"
-		logger.error(`[startup-check] QMT 探测异常：${detail}`)
+	} catch (err) {
 		return {
 			ok: false,
-			message: "QMT 探测无法执行",
-			detail,
-			durationMs,
-		}
-	}
-
-	switch (probe.code) {
-		case 0: {
-			const detail = `fuel qmt_connect_check exit 0（耗时 ${probe.durationMs}ms）`
-			logger.info(`[startup-check] QMT 连通性检测通过：${detail}`)
-			return {
-				ok: true,
-				message: "QMT 连通性正常",
-				detail,
-				durationMs,
-			}
-		}
-		case 1: {
-			const detail =
-				"QMT 连接或订阅失败，请确认 QMT 客户端已启动"
-			logger.warn(`[startup-check] QMT 连通性检测未通过：${detail}`)
-			return {
-				ok: false,
-				message: "QMT 连接或订阅失败",
-				detail,
-				durationMs,
-			}
-		}
-		case 2: {
-			const detail =
-				"实盘配置缺少 qmt_path 或 account_id，请在「实盘设置」中完成配置"
-			logger.warn(`[startup-check] QMT 配置缺失：${detail}`)
-			return {
-				ok: false,
-				message: "实盘配置不完整",
-				detail,
-				durationMs,
-			}
-		}
-		default: {
-			const detail = `fuel qmt_connect_check 返回未知退出码 ${probe.code}`
-			logger.error(`[startup-check] QMT 检测异常：${detail}`)
-			return {
-				ok: false,
-				message: "QMT 检测异常",
-				detail,
-				durationMs,
-			}
+			message: "本地配置不完整",
+			detail: err instanceof Error ? err.message : "读取配置失败",
+			durationMs: Date.now() - start,
 		}
 	}
 }

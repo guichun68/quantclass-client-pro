@@ -367,7 +367,7 @@ export const killKernalByForce = async (
 
 export const killAllKernalByForce = async (
 	strictMode = false,
-	kernals: KernalType[] = ["fuel", "fusion", "rocket", "scm"],
+	kernals: KernalType[] = ["fuel", "fusion", "scm"],
 ) => {
 	logger.info(`[kill] ${kernals.join(", ")} ${strictMode}`)
 	for (const kernal of kernals) {
@@ -377,7 +377,7 @@ export const killAllKernalByForce = async (
 }
 
 export const killAllKernalByName = async (
-	kernals: KernalType[] = ["fuel", "fusion", "rocket", "scm"],
+	kernals: KernalType[] = ["fuel", "fusion", "scm"],
 ) => {
 	logger.info(`[kill] ${kernals.join(", ")}`)
 	const uniqueKernals = Array.from(new Set(kernals))

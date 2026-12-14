@@ -1,0 +1,53 @@
+import fs from "node:fs"
+import path from "node:path"
+import { CONFIG_PATH } from "@/main/store/index.js"
+
+// Plan A 的本地检查不代表已连接券商，也不写入 qmt_connect_ok。
+export function checkPlanAConfig(requireStrategies = false) {
+	const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"))
+	const market = config.real_market_config
+	if (market?.qmt_mode !== "planA")
+		throw new Error("请先在运行配置中选择券商特邀模式")
+	if (
+		typeof market.account_id !== "string" ||
+		!market.account_id.trim() ||
+		market.account_id.trim() === "0"
+	)
+		throw new Error("请填写主账户的资金账号")
+	const root = market.qmt_path
+	if (
+		!root ||
+		!path.isAbsolute(root) ||
+		!fs
+			.statSync(path.join(root, "bin.x64"), { throwIfNoEntry: false })
+			?.isDirectory()
+	)
+		throw new Error("请选择包含 bin.x64 的券商大 QMT 安装目录")
+	if (!String(market.qmt_port ?? "").trim())
+		throw new Error("请完善 QMT 端口配置")
+	const data = config.settings?.all_data_path
+	if (!data || !path.isAbsolute(data)) throw new Error("请先设置数据目录")
+	for (const name of ["fuel", "fusion"]) {
+		const file = path.join(data, "code", name, name + ".exe")
+		const stat = fs.statSync(file, { throwIfNoEntry: false })
+		if (!stat?.isFile() || !stat.size)
+			throw new Error("缺少内核文件 " + path.basename(file))
+	}
+	if (requireStrategies) {
+		const strategies =
+			(config.settings?.libraryType ?? "pos") === "pos"
+				? config.pos_mgmt?.strategies
+				: config.select_stock?.strategy_list
+		if (
+			!Array.isArray(strategies) ||
+			!strategies.some((item) => item && Number(item.cap_weight ?? 1) > 0)
+		)
+			throw new Error("请先保存至少一个权重大于零的策略")
+	}
+	return JSON.stringify([
+		market.account_id,
+		root,
+		data,
+		config.settings?.libraryType ?? "pos",
+	])
+}

@@ -119,7 +119,17 @@ export const TimeValueSchema = z.custom<TimeValue>()
 /**
  * 选股策略，和策略结构保持一致
  */
+export const StockTimingSchema = z.record(
+	z.string().refine((key) => key.trim().length > 0),
+	z.object({
+		filter_list: z.array(z.array(z.unknown())).optional(),
+		timing_list: z.array(z.object({ name: z.string().min(1) }).passthrough()),
+		rules: z.record(z.unknown()).optional(),
+	}).passthrough(),
+)
+
 export const CoreStrategySchema = z.object({
+	stock_timing: StockTimingSchema.optional(),
 	name: NameSchema,
 	remark_name: z.string().optional().default(""),
 	cap_weight: z.number().default(0),

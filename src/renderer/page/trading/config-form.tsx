@@ -34,8 +34,11 @@ import { TabsContent } from "@/renderer/components/ui/tabs"
 // import { ScrollArea } from "@/renderer/components/ui/scroll-area"
 import { usePermissionCheck, useToggleAutoRealTrading } from "@/renderer/hooks"
 import { useRealMarketConfig } from "@/renderer/hooks/useRealMarketConfig"
-import { realConfigEditModalAtom } from "@/renderer/store"
-import { rocketStatusQueryAtom } from "@/renderer/store/query"
+import {
+	mainAccount,
+	updateMain,
+	type TradingMode,
+} from "@/renderer/utils/trading-mode"
 import {
 	ciccBseNoticeDismissedAtom,
 	realMarketConfigSchemaAtom,
@@ -45,13 +48,13 @@ import { getBrokerNameByAccountId } from "@/renderer/utils/broker"
 import { zodResolver } from "@hookform/resolvers/zod"
 import dayjs from "dayjs"
 import { useDebounceFn } from "etc-hooks"
+import { realConfigEditModalAtom } from "@/renderer/store"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import {
 	ChevronRight,
 	CircleHelp,
 	Folder,
 	Monitor,
-	PlayCircle,
 	Save,
 	Trash2,
 } from "lucide-react"
@@ -60,68 +63,34 @@ import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
 
-const {
-	setStoreValue,
-	getStoreValue,
-	rendererLog,
-	openUrl,
-	checkKernalRunning,
-} = window.electronAPI
+const { setStoreValue, getStoreValue, rendererLog, openUrl } =
+	window.electronAPI
 
 const QmtConfigFieldsSchema = z.object({
-	qmt_path: z.string(),
-	account_id: z.string().min(1, { message: "账户号未填写" }),
+	qmt_path: z.string().trim().min(1, "请选择 QMT 安装路径"),
+	exported_dir: z.string(),
+	account_id: z.string().trim().min(1, { message: "账户号未填写" }),
 	qmt_port: z.string().min(1, { message: "QMT 端口号未填写" }),
-	qmt_mode: z.enum(["mini_qmt", "qmt"]),
+	qmt_mode: z.enum(["planX", "planA"]),
 	ws_host: z.string(),
 	ws_port: z.string(),
 })
-
-function hasBigQmtWsConfig(wsHost?: string, wsPort?: string) {
-	return !!wsHost?.trim() || !!wsPort?.trim()
-}
-
-function refineQmtPathRequired(
-	data: z.infer<typeof QmtConfigFieldsSchema>,
-	ctx: z.RefinementCtx,
-) {
-	if (data.qmt_mode === "mini_qmt" && !data.qmt_path.trim()) {
-		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
-			message: "QMT 安装路径未填写",
-			path: ["qmt_path"],
-		})
-	}
-}
-
-function refineBigQmtWsOptional(
-	data: z.infer<typeof QmtConfigFieldsSchema>,
-	ctx: z.RefinementCtx,
-) {
-	if (data.qmt_mode !== "qmt") return
-
-	const wsPort = data.ws_port.trim()
-	if (!wsPort) return
-
-	const port = Number(wsPort)
-	if (!Number.isInteger(port) || port < 1 || port > 65535) {
-		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
-			message: "websocket 端口号不合法",
-			path: ["ws_port"],
-		})
-	}
-}
 
 function refineQmtConfig(
 	data: z.infer<typeof QmtConfigFieldsSchema>,
 	ctx: z.RefinementCtx,
 ) {
-	refineQmtPathRequired(data, ctx)
-	refineBigQmtWsOptional(data, ctx)
+	if (data.qmt_mode === "planX" && !data.exported_dir.trim()) {
+		ctx.addIssue({
+			code: "custom",
+			path: ["exported_dir"],
+			message: "请选择 QMT 导出目录",
+		})
+	}
 }
 
-export const QmtConfigSchema = QmtConfigFieldsSchema.superRefine(refineQmtConfig)
+export const QmtConfigSchema =
+	QmtConfigFieldsSchema.superRefine(refineQmtConfig)
 
 const RealMarketFormSchema = z.object({
 	date_start: z.date().optional(),
@@ -158,7 +127,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 	const { selectDirectory, createRealTradingDir, clearFactorCache } =
 		window.electronAPI
 	const { user } = useAtomValue(userAtom)
-	const { data: rocketStatus = false } = useAtomValue(rocketStatusQueryAtom)
+
 	const { checkWithToast } = usePermissionCheck()
 	const [choosing, setChoosing] = useState(false)
 	const [realMarketConfig, setRealMarketConfig] = useAtom(
@@ -167,16 +136,19 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 
 	const { setPerformanceMode } = useRealMarketConfig()
 
-	const setRealConfigEditModal = useSetAtom(realConfigEditModalAtom)
 	const { isAutoRocket, handleToggleAutoRocket } = useToggleAutoRealTrading()
+	const [busy, setBusy] = useState(false)
+	const [status, setStatus] = useState("")
+	const setOpen = useSetAtom(realConfigEditModalAtom)
 	const [ciccDismissed, setCiccDismissed] = useAtom(ciccBseNoticeDismissedAtom)
 	const [showCiccNotice, setShowCiccNotice] = useState(false)
 	const [factorCacheConfirmOpen, setFactorCacheConfirmOpen] = useState(false)
 	const [bigQmtConfirmOpen, setBigQmtConfirmOpen] = useState(false)
 
-	const isCiccBroker =
-		getBrokerNameByAccountId(realMarketConfig.account_id ?? "") === "中金"
-
+	const [ready, setReady] = useState(false)
+	const [drafts, setDrafts] = useState<
+		Partial<Record<TradingMode, QmtFormData>>
+	>({})
 	const defaultValues = useMemo(() => {
 		const isCicc =
 			getBrokerNameByAccountId(realMarketConfig.account_id ?? "") === "中金"
@@ -200,7 +172,11 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 			qmt_path: realMarketConfig.qmt_path ?? "",
 			account_id: realMarketConfig.account_id ?? "",
 			qmt_port: realMarketConfig.qmt_port ?? "58610",
-			qmt_mode: realMarketConfig.qmt_mode ?? "mini_qmt",
+			qmt_mode:
+				realMarketConfig.qmt_mode === "planA"
+					? ("planA" as const)
+					: ("planX" as const),
+			exported_dir: "",
 			ws_host: realMarketConfig.ws_host ?? "",
 			ws_port: realMarketConfig.ws_port ?? "",
 		}),
@@ -221,21 +197,17 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 
 	const qmtAccountId = qmtForm.watch("account_id")
 	const qmtMode = qmtForm.watch("qmt_mode")
-	const wsHost = qmtForm.watch("ws_host")
-	const wsPort = qmtForm.watch("ws_port")
-	const isBigQmtMode = qmtMode === "qmt"
-	const hasConfiguredBigQmtWs = hasBigQmtWsConfig(wsHost, wsPort)
+	const invited = qmtMode === "planA"
+	const isCiccBroker = getBrokerNameByAccountId(qmtAccountId ?? "") === "中金"
 	const isQmtCiccBroker =
 		getBrokerNameByAccountId(qmtAccountId ?? "") === "中金"
 
-	useEffect(() => {
-		if (isBigQmtMode) {
-			qmtForm.clearErrors("qmt_path")
-			return
-		}
-		qmtForm.clearErrors(["ws_host", "ws_port"])
-		void qmtForm.trigger("qmt_path")
-	}, [isBigQmtMode, qmtForm])
+	const switchMode = (mode: TradingMode) => {
+		if (!ready || mode === qmtMode) return
+		setStatus("")
+		setDrafts({ ...drafts, [qmtMode]: qmtForm.getValues() })
+		qmtForm.reset(drafts[mode])
+	}
 
 	useEffect(() => {
 		if (isCiccBroker) {
@@ -253,34 +225,47 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 		) {
 			return false
 		}
-		if (rocketStatus) {
+		if (!ready) return false
+		if (isAutoRocket) {
 			toast.dismiss()
-			toast.warning("实盘中，请暂停实盘，再进行配置")
+			toast.warning("请先暂停策略调度，再进行配置")
 			return false
 		}
 		return true
 	}
 
 	const persistQmtConfig = async () => {
-		const values = qmtForm.getValues()
-		const existing = ((await getStoreValue("real_market_config", {})) ??
-			{}) as Record<string, unknown>
-		const nextStore = {
-			...existing,
-			qmt_path: values.qmt_path,
+		const values = QmtConfigSchema.parse(qmtForm.getValues())
+		const existing = (await getStoreValue("real_market_config", {})) ?? {}
+		const fields = {
 			account_id: values.account_id,
-			qmt_port: values.qmt_port,
+			qmt_path: values.qmt_path,
 			qmt_mode: values.qmt_mode,
+			qmt_port: values.qmt_port,
 			ws_host: values.ws_host,
 			ws_port: values.ws_port,
+		}
+		if (existing.qmt_mode !== "planA" && existing.qmt_mode !== "planX") {
+			delete existing.account_id
+			delete existing.qmt_path
+		}
+		if (values.qmt_mode === "planX") {
+			const accounts = (await getStoreValue("accounts", {})) ?? {}
+			await setStoreValue("accounts", updateMain(accounts, values))
+		}
+		const nextStore = {
+			...existing,
+			...(values.qmt_mode === "planA" ? fields : { qmt_mode: "planX" }),
 			...(isQmtCiccBroker ? { filter_bj: true } : {}),
 		}
+		await setStoreValue("qmt_connect_ok", false)
 
 		if (isQmtCiccBroker) {
 			form.setValue("filter_bj", "1")
 		}
 
 		await setStoreValue("real_market_config", nextStore)
+		qmtForm.reset(values)
 		setRealMarketConfig((prev) => ({
 			...prev,
 			...values,
@@ -319,6 +304,17 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 				return false
 			}
 
+			const savedMode = await getStoreValue("real_market_config.qmt_mode", "")
+			if (
+				qmtMode !== savedMode ||
+				qmtForm.formState.isDirty ||
+				qmtForm.getValues("account_id") !== realMarketConfig.account_id ||
+				qmtForm.getValues("qmt_path") !== realMarketConfig.qmt_path
+			) {
+				if (!(await ensureQmtConfigValid({ redirectOnFailure: true })))
+					return false
+				await persistQmtConfig()
+			}
 			await createRealTradingDir()
 
 			const values = form.getValues()
@@ -370,7 +366,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 	}
 
 	const handleFolderSelect = useDebounceFn(
-		async () => {
+		async (field: "qmt_path" | "exported_dir") => {
 			if (choosing) return
 
 			setChoosing(true)
@@ -378,7 +374,10 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 				const res = (await selectDirectory()) as string
 
 				if (res) {
-					qmtForm.setValue("qmt_path", res, { shouldValidate: true })
+					qmtForm.setValue(field, res, {
+						shouldValidate: true,
+						shouldDirty: true,
+					})
 				}
 			} finally {
 				setChoosing(false)
@@ -389,60 +388,126 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies:
 	useEffect(() => {
-		form.reset(defaultValues)
-		qmtForm.reset(qmtDefaultValues)
+		let cancelled = false
+		Promise.all([
+			getStoreValue("real_market_config", {}),
+			getStoreValue("accounts", {}),
+		])
+			.then(([config, accounts]) => {
+				if (cancelled) return
+				const planX = {
+					...qmtDefaultValues,
+					...mainAccount(accounts ?? {}),
+					qmt_mode: "planX" as const,
+				}
+				const planA = {
+					...qmtDefaultValues,
+					qmt_mode: "planA" as const,
+					account_id:
+						config?.qmt_mode === "planA" || config?.qmt_mode === "planX"
+							? (config.account_id ?? "")
+							: "",
+					qmt_path:
+						config?.qmt_mode === "planA" || config?.qmt_mode === "planX"
+							? (config.qmt_path ?? "")
+							: "",
+				}
+				setDrafts({ planA, planX })
+				qmtForm.reset(config?.qmt_mode === "planA" ? planA : planX)
+				setReady(true)
+			})
+			.catch(() => toast.error("读取交易配置失败，请重新打开窗口"))
+		return () => {
+			cancelled = true
+		}
 	}, [])
+
+	const runAction = async (
+		action: "save" | "check" | "start",
+		save: () => Promise<boolean | undefined>,
+		notice: boolean,
+	) => {
+		if (busy) return
+		if (notice && !ciccDismissed) {
+			setShowCiccNotice(true)
+			return
+		}
+		setBusy(true)
+		setStatus("")
+		try {
+			if (
+				action !== "save" &&
+				!(await ensureQmtConfigValid({ redirectOnFailure: true }))
+			)
+				return
+			if (!(await save())) return
+			if (action === "save") return
+			setStatus(action === "check" ? "正在检查本地配置…" : "正在启动策略调度…")
+			if (action === "check") {
+				const result = await window.electronAPI.checkStartupQmtConfig()
+				setStatus(
+					result.ok
+						? "本地配置完整，未连接券商"
+						: result.detail || result.message,
+				)
+				return
+			}
+			if (await handleToggleAutoRocket(true)) setOpen(false)
+			else setStatus("未启动调度，请查看提示")
+		} catch {
+			setStatus("检查失败，未启动调度")
+		} finally {
+			setBusy(false)
+		}
+	}
 
 	const renderFormActions = ({
 		saveLabel,
 		onSave,
 		needCiccNotice,
-		checkQmtOnStart = false,
 	}: {
 		saveLabel: string
 		onSave: () => Promise<boolean | undefined>
 		needCiccNotice: boolean
-		checkQmtOnStart?: boolean
 	}) => (
 		<>
 			<hr />
-			<div className="flex justify-center gap-2">
-				<Button
-					size="sm"
-					onClick={() => {
-						if (needCiccNotice && !ciccDismissed) {
-							setShowCiccNotice(true)
-						} else {
-							void onSave()
-						}
-					}}
-				>
-					<Save className="mr-2 size-4" />
-					{saveLabel}
-				</Button>
-				<Button
-					size="sm"
-					variant="success"
-					onClick={async () => {
-						if (needCiccNotice && !ciccDismissed) {
-							setShowCiccNotice(true)
-						} else {
-							const isSuccess = await onSave()
-							if (!isSuccess) return
-							if (checkQmtOnStart) {
-								if (!(await ensureQmtConfigValid({ redirectOnFailure: true })))
-									return
-								await persistQmtConfig()
-							}
-							if (await handleToggleAutoRocket(true))
-								setRealConfigEditModal(false)
-						}
-					}}
-					disabled={isAutoRocket}
-				>
-					<PlayCircle className="mr-2 size-4" />
-					{isAutoRocket ? "正在实盘自动更新" : "保存配置并启动"}
-				</Button>
+			<div className="space-y-2 text-center">
+				<div className="flex justify-center gap-2">
+					<Button
+						size="sm"
+						disabled={!ready || busy}
+						onClick={() => runAction("save", onSave, needCiccNotice)}
+					>
+						<Save className="mr-2 size-4" />
+						{saveLabel}
+					</Button>
+					{invited && (
+						<>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={!ready || busy || isAutoRocket}
+								onClick={() => runAction("check", handleSave, needCiccNotice)}
+							>
+								保存并检查配置
+							</Button>
+							<Button
+								size="sm"
+								variant="success"
+								disabled={!ready || busy || isAutoRocket}
+								onClick={() => runAction("start", handleSave, needCiccNotice)}
+							>
+								保存并启动调度
+							</Button>
+						</>
+					)}
+				</div>
+				<p role="status" className="text-sm">
+					{invited
+						? status || "仅调度数据更新和选股，券商未接入，不提交委托"
+						: "当前内核仅支持保存默认模式配置"}
+				</p>
 			</div>
 		</>
 	)
@@ -454,539 +519,435 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 		<>
 			<Form {...form}>
 				<TabsContent value="config" className="mt-4 space-y-4">
-					<form className="w-full space-y-4 flex flex-col gap-4">
-						<div className="grid grid-cols-4 gap-x-4">
-							<div className="flex items-center space-x-2">
-								<FormField
-									name="filter_kcb"
-									control={form.control}
-									render={({ field }) => (
-										<FormItem className="flex flex-col gap-2 items-start">
-											<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
-												<span className="font-semibold">过滤科创板</span>{" "}
-												<span className="text-destructive">*</span>
-												<ButtonTooltip
-													content={
-														<div>
-															<p>
-																选择“过滤”，系统会禁止所有策略选择对应板块的股票
-															</p>
-															<p>
-																选择“不过滤”，所有策略都不会过滤，如果需要针对单个策略做过滤，请参考帖子：
-																<span
-																	onKeyDown={(e) => {
-																		if (e.key === "Enter" || e.key === " ") {
-																			e.preventDefault()
-																		}
-																	}}
-																	onClick={() =>
-																		openUrl("https://qtcls.cn/38022")
-																	}
-																	className="underline cursor-pointer hover:no-underline"
-																>
-																	qtcls.cn/38022
-																</span>
-															</p>
-														</div>
-													}
-												>
-													<CircleHelp
-														className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
-														onClick={(e) => e.stopPropagation()}
-													/>
-												</ButtonTooltip>
-											</FormLabel>
-
-											<FormControl>
-												<RadioGroup
-													disabled={!user?.isMember}
-													value={field.value}
-													onValueChange={field.onChange}
-													className="flex space-x-1"
-												>
-													<FormItem className="flex items-center space-x-1 space-y-0">
-														<FormControl>
-															<RadioGroupItem value="0" />
-														</FormControl>
-														<FormLabel
-															className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
-														>
-															不过滤
-														</FormLabel>
-													</FormItem>
-													<FormItem className="flex items-center space-x-1 space-y-0">
-														<FormControl>
-															<RadioGroupItem value="1" />
-														</FormControl>
-														<FormLabel
-															className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
-														>
-															过滤
-														</FormLabel>
-													</FormItem>
-												</RadioGroup>
-											</FormControl>
-										</FormItem>
-									)}
-								/>
-							</div>
-
-							<div className="flex items-center space-x-2">
-								<FormField
-									name="filter_cyb"
-									control={form.control}
-									render={({ field }) => (
-										<FormItem className="flex flex-col gap-2 items-start">
-											<FormLabel className="!mt-0 flex items-center gap-1">
-												<span className="font-semibold">过滤创业板</span>
-												<span className="text-destructive">*</span>
-												<ButtonTooltip
-													content={
-														<div>
-															<p>
-																选择“过滤”，系统会禁止所有策略选择对应板块的股票
-															</p>
-															<p>
-																选择“不过滤”，所有策略都不会过滤，如果需要针对单个策略做过滤，请参考帖子：
-																<span
-																	onKeyDown={(e) => {
-																		if (e.key === "Enter" || e.key === " ") {
-																			e.preventDefault()
-																		}
-																	}}
-																	onClick={() =>
-																		openUrl("https://qtcls.cn/38022")
-																	}
-																	className="underline cursor-pointer hover:no-underline"
-																>
-																	qtcls.cn/38022
-																</span>
-															</p>
-														</div>
-													}
-												>
-													<CircleHelp
-														className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
-														onClick={(e) => e.stopPropagation()}
-													/>
-												</ButtonTooltip>
-											</FormLabel>
-
-											<FormControl>
-												<RadioGroup
-													disabled={!user?.isMember}
-													value={field.value}
-													onValueChange={field.onChange}
-													className="flex space-x-1"
-												>
-													<FormItem className="flex items-center space-x-1 space-y-0">
-														<FormControl>
-															<RadioGroupItem value="0" />
-														</FormControl>
-														<FormLabel
-															className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
-														>
-															不过滤
-														</FormLabel>
-													</FormItem>
-													<FormItem className="flex items-center space-x-1 space-y-0">
-														<FormControl>
-															<RadioGroupItem value="1" />
-														</FormControl>
-														<FormLabel
-															className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
-														>
-															过滤
-														</FormLabel>
-													</FormItem>
-												</RadioGroup>
-											</FormControl>
-										</FormItem>
-									)}
-								/>
-							</div>
-
-							<div className="flex items-center space-x-2">
-								<FormField
-									name="filter_bj"
-									control={form.control}
-									render={({ field }) => (
-										<FormItem className="flex flex-col gap-2 items-start">
-											<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
-												<span className="font-semibold">过滤北交所</span>{" "}
-												<span className="text-destructive">*</span>
-												{isCiccBroker && (
-													<span className="text-yellow-600 dark:text-yellow-500 text-xs font-normal">
-														（中金已强制过滤）
-													</span>
-												)}
-											</FormLabel>
-
-											<FormControl>
-												<RadioGroup
-													disabled={!user?.isMember || isCiccBroker}
-													value={field.value}
-													onValueChange={field.onChange}
-													className="flex space-x-1"
-												>
-													<FormItem className="flex items-center space-x-1 space-y-0">
-														<FormControl>
-															<RadioGroupItem value="0" />
-														</FormControl>
-														<FormLabel
-															className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
-														>
-															不过滤
-														</FormLabel>
-													</FormItem>
-													<FormItem className="flex items-center space-x-1 space-y-0">
-														<FormControl>
-															<RadioGroupItem value="1" />
-														</FormControl>
-														<FormLabel
-															className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
-														>
-															过滤
-														</FormLabel>
-													</FormItem>
-												</RadioGroup>
-											</FormControl>
-										</FormItem>
-									)}
-								/>
-							</div>
-
-							<div className="flex items-center space-x-2">
-								<FormField
-									name="performance_mode"
-									control={form.control}
-									render={({ field }) => (
-										<FormItem className="flex flex-col gap-2 items-start">
-											<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
-												<span className="font-semibold">性能模式</span>{" "}
-												<span className="text-destructive">*</span>
-												<ButtonTooltip
-													content={
-														<div>
-															<p>选择"节能"，实盘使用 1/3 系统核心数进行计算</p>
-															<p>选择"均衡"，实盘使用 1/2 系统核心数进行计算</p>
-															<p>
-																选择"性能"，实盘使用 系统核心数 - 1 进行计算
-															</p>
-														</div>
-													}
-												>
-													<CircleHelp
-														className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
-														onClick={(e) => e.stopPropagation()}
-													/>
-												</ButtonTooltip>
-											</FormLabel>
-
-											<FormControl>
-												<PerformanceModeSelectTabs
-													name="性能模式"
-													defaultValue={field.value}
-													onValueChange={field.onChange}
-													showToast={false}
-												/>
-											</FormControl>
-										</FormItem>
-									)}
-								/>
-							</div>
-						</div>
-
-						<div className="grid grid-cols-2 gap-4 gap-y-6">
-							<FormItem>
-								<FormLabel>
-									QMT 配置
-									<span className="text-xs text-muted-foreground ml-1">
-										QMT相关配置请在 QMT配置 中填写
-									</span>
-								</FormLabel>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									className="w-fit"
-									onClick={() => onGoToQmt?.()}
+					<form
+						onSubmit={(e) => e.preventDefault()}
+						className="w-full space-y-4 flex flex-col gap-4"
+					>
+						<fieldset disabled={busy} className="contents">
+							<fieldset className="space-y-3">
+								<legend className="font-semibold">
+									交易模式 <span className="text-destructive">*</span>
+								</legend>
+								<RadioGroup
+									className="flex gap-6"
+									value={qmtMode}
+									disabled={!ready || !user?.isMember || isAutoRocket}
+									onValueChange={(value) =>
+										value === "planA"
+											? setBigQmtConfirmOpen(true)
+											: switchMode("planX")
+									}
 								>
-									<Monitor className="mr-2 h-4 w-4" />
-									前往 QMT配置
-									<ChevronRight className="ml-1 h-4 w-4" />
-								</Button>
-							</FormItem>
-
-							<FormField
-								name="date_start"
-								control={form.control}
-								render={({ field }) => (
-									<FormItem>
-										<FormLabel>
-											计算起始日期 <span className="text-destructive">*</span>
-											<span className="text-xs text-muted-foreground">
-												运行选股的起始日期，一般参数越大需要越久的日期
-											</span>
-										</FormLabel>
-
-										<FormControl>
-											<DatePicker {...field} disableFutureDates />
-										</FormControl>
-									</FormItem>
-								)}
-							/>
-
-							<FormField
-								name="message_robot_url"
-								control={form.control}
-								render={({ field }) => (
-									<FormItem>
-										<FormLabel>
-											消息机器人 URL{" "}
-											<span className="text-xs text-muted-foreground">
-												机器人配置参考：
-											</span>
-											<span
-												onKeyDown={(e) => {
-													if (e.key === "Enter" || e.key === " ") {
-														e.preventDefault()
-													}
-												}}
-												onClick={() =>
-													openUrl("https://bbs.quantclass.cn/thread/10975")
-												}
-												className="underline cursor-pointer hover:no-underline text-xs"
-											>
-												quantclass/10975
-											</span>
-										</FormLabel>
-										<FormControl>
-											<Input
-												{...field}
-												className="w-full"
-												placeholder="可以不填..."
-											/>
-										</FormControl>
-										<FormMessage />
-									</FormItem>
-								)}
-							/>
-							<FormField
-								name="reverse_repo_keep"
-								control={form.control}
-								render={({ field, formState }) => (
-									<FormItem>
-										<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
-											<span className="font-semibold">逆回购保留金额</span>{" "}
-											<span className="text-xs text-muted-foreground">
-												如果未了解请不要修改
-											</span>{" "}
-											<ButtonTooltip
-												content={
-													<div>
-														<p>
-															每天尾盘自动买入1天期的逆回购，如果不想全部的钱都买逆回购，可以在这里设置需要保留的金额
-														</p>
-													</div>
-												}
-											>
-												<CircleHelp
-													className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
-													onClick={(e) => e.stopPropagation()}
-												/>
-											</ButtonTooltip>
-										</FormLabel>
-										<FormControl>
-											<Input
-												type="number"
-												{...field}
-												value={field.value || ""} // 确保输入框始终有值
-												min={0}
-												placeholder="请填写保留金额"
-											/>
-										</FormControl>
-										<FormMessage>
-											{formState.errors.reverse_repo_keep?.message}
-										</FormMessage>
-									</FormItem>
-								)}
-							/>
-							<FormField
-								name="use_open_sell"
-								control={form.control}
-								render={({ field }) => (
-									<FormItem>
-										<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
-											<span className="font-semibold">开盘是否挂涨停卖出</span>{" "}
-											<span className="text-destructive">*</span>
-											<span className="text-xs text-muted-foreground">
-												该功能需配合新版内核使用
-											</span>
-											<ButtonTooltip
-												content={
-													<div className="max-w-sm space-y-2">
-														<p className="font-semibold">开盘挂涨停介绍：</p>
-														<p>
-															"开盘挂涨停"是一种用于保证换仓时获取最大利润的方法。
-														</p>
-														<p>
-															它会在9点15分的时候把当日需要卖出的股票挂涨停单。理想情况下，这支股票当日在正式换仓前涨停，就可以直接卖出，防止它之后跌下来。
-														</p>
-														<p>
-															缺点是，它和轧差逻辑冲突，所以可能会出现当日开盘卖出后，到了换仓时间又买回来的情况。
-														</p>
-														<p>该功能属于高阶玩法，默认不开启。</p>
-														<p>rocket内核1.9.6d.20260407及以上</p>
-														<p>
-															未升级到新版本的内核【不影响使用】，"开盘挂涨停"功能在老版本中是默认开启的。
-														</p>
-													</div>
-												}
-											>
-												<CircleHelp
-													className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
-													onClick={(e) => e.stopPropagation()}
-												/>
-											</ButtonTooltip>
-										</FormLabel>
-										<FormControl>
-											<RadioGroup
-												disabled={!user?.isMember}
-												onValueChange={async (value) => {
-													const isRunning = await checkKernalRunning(["rocket"])
-													if (isRunning) {
-														toast.warning(
-															"实盘内核正在运行中，无法修改开盘挂涨停卖出设置",
-														)
-														return
-													}
-													field.onChange(value)
-												}}
-												value={field.value}
-												className="flex space-x-1"
-											>
-												<FormItem className="flex items-center space-x-1 space-y-0">
-													<FormControl>
-														<RadioGroupItem value="1" />
-													</FormControl>
-													<FormLabel
-														className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
+									<label className="flex items-center gap-2">
+										<RadioGroupItem value="planX" />
+										默认模式
+									</label>
+									<label className="flex items-center gap-2">
+										<RadioGroupItem value="planA" />
+										券商特邀
+									</label>
+								</RadioGroup>
+								<p className="text-sm text-muted-foreground">
+									{invited
+										? "券商特邀 · 请在 QMT 配置中填写券商大 QMT 安装路径和受邀账户号。"
+										: "默认模式 · 请在 QMT 配置中填写安装路径、账户号和导出目录。"}
+								</p>
+							</fieldset>
+							<div className="grid grid-cols-4 gap-x-4">
+								<div className="flex items-center space-x-2">
+									<FormField
+										name="filter_kcb"
+										control={form.control}
+										render={({ field }) => (
+											<FormItem className="flex flex-col gap-2 items-start">
+												<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
+													<span className="font-semibold">过滤科创板</span>{" "}
+													<span className="text-destructive">*</span>
+													<ButtonTooltip
+														content={
+															<div>
+																<p>
+																	选择“过滤”，系统会禁止所有策略选择对应板块的股票
+																</p>
+																<p>
+																	选择“不过滤”，所有策略都不会过滤，如果需要针对单个策略做过滤，请参考帖子：
+																	<span
+																		onKeyDown={(e) => {
+																			if (e.key === "Enter" || e.key === " ") {
+																				e.preventDefault()
+																			}
+																		}}
+																		onClick={() =>
+																			openUrl("https://qtcls.cn/38022")
+																		}
+																		className="underline cursor-pointer hover:no-underline"
+																	>
+																		qtcls.cn/38022
+																	</span>
+																</p>
+															</div>
+														}
 													>
-														启用
-													</FormLabel>
-												</FormItem>
-												<FormItem className="flex items-center space-x-1 space-y-0">
-													<FormControl>
-														<RadioGroupItem value="0" />
-													</FormControl>
-													<FormLabel
-														className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
+														<CircleHelp
+															className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
+															onClick={(e) => e.stopPropagation()}
+														/>
+													</ButtonTooltip>
+												</FormLabel>
+
+												<FormControl>
+													<RadioGroup
+														disabled={!user?.isMember}
+														value={field.value}
+														onValueChange={field.onChange}
+														className="flex space-x-1"
 													>
-														禁用
-													</FormLabel>
-												</FormItem>
-											</RadioGroup>
-										</FormControl>
-									</FormItem>
-								)}
-							/>
-							<FormItem className="space-y-2">
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									className="w-fit text-destructive hover:text-destructive"
-									disabled={!user?.isMember}
-									onClick={() => setFactorCacheConfirmOpen(true)}
-								>
-									<Trash2 className="mr-2 size-4" />
-									清除因子缓存
-								</Button>
-							</FormItem>
-						</div>
+														<FormItem className="flex items-center space-x-1 space-y-0">
+															<FormControl>
+																<RadioGroupItem value="0" />
+															</FormControl>
+															<FormLabel
+																className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
+															>
+																不过滤
+															</FormLabel>
+														</FormItem>
+														<FormItem className="flex items-center space-x-1 space-y-0">
+															<FormControl>
+																<RadioGroupItem value="1" />
+															</FormControl>
+															<FormLabel
+																className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
+															>
+																过滤
+															</FormLabel>
+														</FormItem>
+													</RadioGroup>
+												</FormControl>
+											</FormItem>
+										)}
+									/>
+								</div>
+
+								<div className="flex items-center space-x-2">
+									<FormField
+										name="filter_cyb"
+										control={form.control}
+										render={({ field }) => (
+											<FormItem className="flex flex-col gap-2 items-start">
+												<FormLabel className="!mt-0 flex items-center gap-1">
+													<span className="font-semibold">过滤创业板</span>
+													<span className="text-destructive">*</span>
+													<ButtonTooltip
+														content={
+															<div>
+																<p>
+																	选择“过滤”，系统会禁止所有策略选择对应板块的股票
+																</p>
+																<p>
+																	选择“不过滤”，所有策略都不会过滤，如果需要针对单个策略做过滤，请参考帖子：
+																	<span
+																		onKeyDown={(e) => {
+																			if (e.key === "Enter" || e.key === " ") {
+																				e.preventDefault()
+																			}
+																		}}
+																		onClick={() =>
+																			openUrl("https://qtcls.cn/38022")
+																		}
+																		className="underline cursor-pointer hover:no-underline"
+																	>
+																		qtcls.cn/38022
+																	</span>
+																</p>
+															</div>
+														}
+													>
+														<CircleHelp
+															className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
+															onClick={(e) => e.stopPropagation()}
+														/>
+													</ButtonTooltip>
+												</FormLabel>
+
+												<FormControl>
+													<RadioGroup
+														disabled={!user?.isMember}
+														value={field.value}
+														onValueChange={field.onChange}
+														className="flex space-x-1"
+													>
+														<FormItem className="flex items-center space-x-1 space-y-0">
+															<FormControl>
+																<RadioGroupItem value="0" />
+															</FormControl>
+															<FormLabel
+																className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
+															>
+																不过滤
+															</FormLabel>
+														</FormItem>
+														<FormItem className="flex items-center space-x-1 space-y-0">
+															<FormControl>
+																<RadioGroupItem value="1" />
+															</FormControl>
+															<FormLabel
+																className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
+															>
+																过滤
+															</FormLabel>
+														</FormItem>
+													</RadioGroup>
+												</FormControl>
+											</FormItem>
+										)}
+									/>
+								</div>
+
+								<div className="flex items-center space-x-2">
+									<FormField
+										name="filter_bj"
+										control={form.control}
+										render={({ field }) => (
+											<FormItem className="flex flex-col gap-2 items-start">
+												<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
+													<span className="font-semibold">过滤北交所</span>{" "}
+													<span className="text-destructive">*</span>
+													{isCiccBroker && (
+														<span className="text-yellow-600 dark:text-yellow-500 text-xs font-normal">
+															（中金已强制过滤）
+														</span>
+													)}
+												</FormLabel>
+
+												<FormControl>
+													<RadioGroup
+														disabled={!user?.isMember || isCiccBroker}
+														value={field.value}
+														onValueChange={field.onChange}
+														className="flex space-x-1"
+													>
+														<FormItem className="flex items-center space-x-1 space-y-0">
+															<FormControl>
+																<RadioGroupItem value="0" />
+															</FormControl>
+															<FormLabel
+																className={`${field.value === "0" ? "font-bold" : "font-normal"}`}
+															>
+																不过滤
+															</FormLabel>
+														</FormItem>
+														<FormItem className="flex items-center space-x-1 space-y-0">
+															<FormControl>
+																<RadioGroupItem value="1" />
+															</FormControl>
+															<FormLabel
+																className={`${field.value === "1" ? "font-bold" : "font-normal"}`}
+															>
+																过滤
+															</FormLabel>
+														</FormItem>
+													</RadioGroup>
+												</FormControl>
+											</FormItem>
+										)}
+									/>
+								</div>
+
+								<div className="flex items-center space-x-2">
+									<FormField
+										name="performance_mode"
+										control={form.control}
+										render={({ field }) => (
+											<FormItem className="flex flex-col gap-2 items-start">
+												<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
+													<span className="font-semibold">性能模式</span>{" "}
+													<span className="text-destructive">*</span>
+													<ButtonTooltip
+														content={
+															<div>
+																<p>
+																	选择"节能"，实盘使用 1/3 系统核心数进行计算
+																</p>
+																<p>
+																	选择"均衡"，实盘使用 1/2 系统核心数进行计算
+																</p>
+																<p>
+																	选择"性能"，实盘使用 系统核心数 - 1 进行计算
+																</p>
+															</div>
+														}
+													>
+														<CircleHelp
+															className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
+															onClick={(e) => e.stopPropagation()}
+														/>
+													</ButtonTooltip>
+												</FormLabel>
+
+												<FormControl>
+													<PerformanceModeSelectTabs
+														name="性能模式"
+														defaultValue={field.value}
+														onValueChange={field.onChange}
+														showToast={false}
+													/>
+												</FormControl>
+											</FormItem>
+										)}
+									/>
+								</div>
+							</div>
+
+							<div className="grid grid-cols-2 gap-4 gap-y-6">
+								<FormItem>
+									<FormLabel>
+										QMT 配置
+										<span className="text-xs text-muted-foreground ml-1">
+											QMT相关配置请在 QMT配置 中填写
+										</span>
+									</FormLabel>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										className="w-fit"
+										onClick={() => onGoToQmt?.()}
+									>
+										<Monitor className="mr-2 h-4 w-4" />
+										前往 QMT配置
+										<ChevronRight className="ml-1 h-4 w-4" />
+									</Button>
+								</FormItem>
+
+								<FormField
+									name="date_start"
+									control={form.control}
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel>
+												计算起始日期 <span className="text-destructive">*</span>
+												<span className="text-xs text-muted-foreground">
+													运行选股的起始日期，一般参数越大需要越久的日期
+												</span>
+											</FormLabel>
+
+											<FormControl>
+												<DatePicker {...field} disableFutureDates />
+											</FormControl>
+										</FormItem>
+									)}
+								/>
+
+								<FormField
+									name="message_robot_url"
+									control={form.control}
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel>
+												消息机器人 URL{" "}
+												<span className="text-xs text-muted-foreground">
+													机器人配置参考：
+												</span>
+												<span
+													onKeyDown={(e) => {
+														if (e.key === "Enter" || e.key === " ") {
+															e.preventDefault()
+														}
+													}}
+													onClick={() =>
+														openUrl("https://bbs.quantclass.cn/thread/10975")
+													}
+													className="underline cursor-pointer hover:no-underline text-xs"
+												>
+													quantclass/10975
+												</span>
+											</FormLabel>
+											<FormControl>
+												<Input
+													{...field}
+													className="w-full"
+													placeholder="可以不填..."
+												/>
+											</FormControl>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
+								<FormField
+									name="reverse_repo_keep"
+									control={form.control}
+									render={({ field, formState }) => (
+										<FormItem>
+											<FormLabel className="!mt-0 flex items-center gap-1 mr-1">
+												<span className="font-semibold">逆回购保留金额</span>{" "}
+												<span className="text-xs text-muted-foreground">
+													如果未了解请不要修改
+												</span>{" "}
+												<ButtonTooltip
+													content={
+														<div>
+															<p>
+																每天尾盘自动买入1天期的逆回购，如果不想全部的钱都买逆回购，可以在这里设置需要保留的金额
+															</p>
+														</div>
+													}
+												>
+													<CircleHelp
+														className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
+														onClick={(e) => e.stopPropagation()}
+													/>
+												</ButtonTooltip>
+											</FormLabel>
+											<FormControl>
+												<Input
+													type="number"
+													{...field}
+													value={field.value || ""} // 确保输入框始终有值
+													min={0}
+													placeholder="请填写保留金额"
+												/>
+											</FormControl>
+											<FormMessage>
+												{formState.errors.reverse_repo_keep?.message}
+											</FormMessage>
+										</FormItem>
+									)}
+								/>
+								<FormItem className="space-y-2">
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										className="w-fit text-destructive hover:text-destructive"
+										disabled={!user?.isMember}
+										onClick={() => setFactorCacheConfirmOpen(true)}
+									>
+										<Trash2 className="mr-2 size-4" />
+										清除因子缓存
+									</Button>
+								</FormItem>
+							</div>
+						</fieldset>
 					</form>
 					{renderFormActions({
-						saveLabel: "保存实盘配置",
+						saveLabel: "保存运行配置",
 						onSave: handleSave,
 						needCiccNotice: isCiccBroker,
-						checkQmtOnStart: true,
 					})}
 				</TabsContent>
 			</Form>
 			<Form {...qmtForm}>
 				<TabsContent value="qmt" className="mt-4 space-y-4">
-					<form className="w-full space-y-4 flex flex-col gap-4">
-						<div className="grid grid-cols-2 gap-4 gap-y-6">
-							<FormField
-								name="qmt_mode"
-								control={qmtForm.control}
-								render={({ field }) => (
-									<FormItem className="col-span-2">
-										<FormLabel className="!mt-0 flex items-center gap-1">
-											<span className="font-semibold">QMT 模式切换</span>{" "}
-											<span className="text-destructive">*</span>
-											<ButtonTooltip
-												content={
-													<div className="space-y-1.5">
-														<p>
-															1.
-															miniQMT：qmt量化常用模式，如果券商没停，就没必要切换到其它模式。
-														</p>
-														<p>
-															2.
-															大QMT：基于论坛websocket方案，提供的【大QMT版】交易模式。
-														</p>
-													</div>
-												}
-											>
-												<CircleHelp
-													className="h-4 w-4 text-muted-foreground hover:cursor-pointer"
-													onClick={(e) => e.stopPropagation()}
-												/>
-											</ButtonTooltip>
-										</FormLabel>
-										<FormControl>
-											<RadioGroup
-												disabled={!user?.isMember}
-												value={field.value}
-												onValueChange={(value) => {
-													if (value === "qmt" && !hasConfiguredBigQmtWs) {
-														setBigQmtConfirmOpen(true)
-														return
-													}
-													field.onChange(value)
-												}}
-												className="flex space-x-4"
-											>
-												<FormItem className="flex items-center space-x-1 space-y-0">
-													<FormControl>
-														<RadioGroupItem value="mini_qmt" />
-													</FormControl>
-													<FormLabel
-														className={`${field.value === "mini_qmt" ? "font-bold" : "font-normal"}`}
-													>
-														miniQMT（默认模式）
-													</FormLabel>
-												</FormItem>
-												<FormItem className="flex items-center space-x-1 space-y-0">
-													<FormControl>
-														<RadioGroupItem value="qmt" />
-													</FormControl>
-													<FormLabel
-														className={`${field.value === "qmt" ? "font-bold" : "font-normal"}`}
-													>
-														大QMT模式
-													</FormLabel>
-												</FormItem>
-											</RadioGroup>
-										</FormControl>
-										<FormMessage />
-									</FormItem>
-								)}
-							/>
-
-							{!isBigQmtMode && (
+					<form
+						onSubmit={(e) => e.preventDefault()}
+						className="w-full space-y-4 flex flex-col gap-4"
+					>
+						<fieldset disabled={busy} className="contents">
+							<div className="grid grid-cols-2 gap-4 gap-y-6">
+								<strong className="col-span-2">
+									{invited ? "券商特邀 · 大 QMT" : "默认模式 · 手动配置"}
+								</strong>
 								<FormField
 									name="qmt_path"
 									control={qmtForm.control}
@@ -996,7 +957,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 												<span>QMT 安装路径</span>
 												<span className="text-destructive">*</span>
 												<Badge className="font-semibold">
-													{"<QMT 路径>/userdata_mini"}
+													{invited ? "券商大 QMT" : "终端安装目录"}
 												</Badge>
 											</FormLabel>
 											<div className="flex w-full gap-2">
@@ -1005,7 +966,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 														{...field}
 														readOnly
 														disabled={!user?.isMember}
-														onClick={() => handleFolderSelect.run()}
+														onClick={() => handleFolderSelect.run("qmt_path")}
 														placeholder="请填写 qmt 安装路径..."
 													/>
 												</FormControl>
@@ -1015,7 +976,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 													disabled={!user?.isMember}
 													onClick={(e) => {
 														e.preventDefault()
-														handleFolderSelect.run()
+														handleFolderSelect.run("qmt_path")
 													}}
 												>
 													<Folder className="mr-2 h-4 w-4" />
@@ -1026,95 +987,88 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 										</FormItem>
 									)}
 								/>
-							)}
 
-							<FormField
-								name="account_id"
-								control={qmtForm.control}
-								render={({ field }) => (
-									<FormItem>
-										<FormLabel>
-											QMT 账户号 <span className="text-destructive">*</span>{" "}
-											<span className="text-xs text-muted-foreground">
-												QMT账号，不清楚可以询问客户经理
-											</span>
-										</FormLabel>
-										<FormControl>
-											<Input
-												{...field}
-												disabled={!user?.isMember}
-												className="w-full"
-												placeholder="请填写 qmt 账户号..."
-											/>
-										</FormControl>
-										<FormMessage />
-									</FormItem>
-								)}
-							/>
+								<FormField
+									name="account_id"
+									control={qmtForm.control}
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel>
+												QMT 账户号 <span className="text-destructive">*</span>{" "}
+												<span className="text-xs text-muted-foreground">
+													QMT账号，不清楚可以询问客户经理
+												</span>
+											</FormLabel>
+											<FormControl>
+												<Input
+													{...field}
+													disabled={!user?.isMember}
+													className="w-full"
+													placeholder="请填写 qmt 账户号..."
+												/>
+											</FormControl>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
 
-							{isBigQmtMode && (
-								<>
+								{!invited && (
 									<FormField
-										name="ws_host"
+										name="exported_dir"
 										control={qmtForm.control}
 										render={({ field }) => (
-											<FormItem>
-												<FormLabel>websocket主机地址</FormLabel>
-												<FormControl>
-													<Input
-														{...field}
+											<FormItem className="col-span-2">
+												<FormLabel>QMT 导出目录 *</FormLabel>
+												<div className="flex gap-2">
+													<FormControl>
+														<Input
+															{...field}
+															readOnly
+															placeholder="请选择 QMT 导出目录"
+															disabled={!user?.isMember}
+															onClick={() =>
+																handleFolderSelect.run("exported_dir")
+															}
+														/>
+													</FormControl>
+													<Button
+														type="button"
+														variant="outline"
 														disabled={!user?.isMember}
-														className="w-full"
-														placeholder="127.0.0.1"
-													/>
-												</FormControl>
+														onClick={() =>
+															handleFolderSelect.run("exported_dir")
+														}
+													>
+														选择文件夹
+													</Button>
+												</div>
 												<FormMessage />
 											</FormItem>
 										)}
 									/>
-
-									<FormField
-										name="ws_port"
-										control={qmtForm.control}
-										render={({ field }) => (
-											<FormItem>
-												<FormLabel>websocket端口号</FormLabel>
-												<FormControl>
-													<Input
-														{...field}
-														disabled={!user?.isMember}
-														className="w-full"
-														placeholder="16666"
-													/>
-												</FormControl>
-												<FormMessage />
-											</FormItem>
-										)}
-									/>
-								</>
-							)}
-
-							<FormField
-								name="qmt_port"
-								control={qmtForm.control}
-								render={({ field }) => (
-									<FormItem className="hidden">
-										<FormLabel>
-											QMT 端口号 <span className="text-destructive">*</span>
-										</FormLabel>
-										<FormControl>
-											<Input
-												{...field}
-												disabled
-												className="w-full"
-												placeholder="请填写 qmt 端口号..."
-											/>
-										</FormControl>
-										<FormMessage />
-									</FormItem>
 								)}
-							/>
-						</div>
+								<FormField
+									name="qmt_port"
+									control={qmtForm.control}
+									render={({ field }) => (
+										<FormItem className="hidden">
+											<FormLabel>
+												QMT 端口号 <span className="text-destructive">*</span>
+											</FormLabel>
+											<FormControl>
+												<Input
+													{...field}
+													disabled
+													className="w-full"
+													placeholder="请填写 qmt 端口号..."
+												/>
+											</FormControl>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
+							</div>
+						</fieldset>
 					</form>
 					{renderFormActions({
 						saveLabel: "保存 QMT 配置",
@@ -1149,7 +1103,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 				open={bigQmtConfirmOpen}
 				onOpenChange={setBigQmtConfirmOpen}
 				onConfirm={() => {
-					qmtForm.setValue("qmt_mode", "qmt")
+					switchMode("planA")
 					setBigQmtConfirmOpen(false)
 				}}
 			/>
@@ -1159,7 +1113,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 
 		// 	<CardFooter className="flex justify-end gap-2 p-4 pt-0">
 		// 		<Button size="sm" onClick={() => handleSave()}>
-		// 			保存实盘配置
+		// 			保存运行配置
 		// 		</Button>
 		// 	</CardFooter>
 		// </Card>

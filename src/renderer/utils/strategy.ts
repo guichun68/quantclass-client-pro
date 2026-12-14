@@ -99,6 +99,9 @@ const genSelectStgInfo = (strategy: SelectStgType, includeInfo = true) => {
 		...(strategy.cross_sections !== undefined
 			? { cross_sections: strategy.cross_sections }
 			: {}), // -- 截面因子配置
+		...(strategy.stock_timing !== undefined
+			? { stock_timing: strategy.stock_timing }
+			: {}),
 		...(strategy.stock_timing_list !== undefined
 			? { stock_timing_list: strategy.stock_timing_list }
 			: {}), // -- 个股择时配置

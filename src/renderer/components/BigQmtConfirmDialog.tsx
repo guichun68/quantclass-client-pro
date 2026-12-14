@@ -83,10 +83,10 @@ export function BigQmtConfirmDialog({
 			>
 				<DialogHeader className="space-y-2 border-b px-6 py-5 text-center sm:text-center">
 					<DialogTitle className="text-base">
-						《大 QMT 客户端切换说明》
+						《交易模式切换说明》
 					</DialogTitle>
 					<DialogDescription>
-						切换至大 QMT 模式前，请仔细阅读以下说明
+						切换至券商特邀模式前，请仔细阅读以下说明
 					</DialogDescription>
 				</DialogHeader>
 
@@ -94,7 +94,7 @@ export function BigQmtConfirmDialog({
 					<div
 						ref={scrollRef}
 						onScroll={updateScrollState}
-						className="h-[360px] overflow-y-scroll rounded-lg border bg-muted/30 px-4 py-3 shadow-inner"
+						className="max-h-[36vh] overflow-y-scroll rounded-lg border bg-muted/30 px-4 py-3 shadow-inner"
 					>
 						<BigQmtAgreementContent />
 					</div>
@@ -131,7 +131,7 @@ export function BigQmtConfirmDialog({
 									: "cursor-not-allowed text-muted-foreground",
 							)}
 						>
-							我已阅读并理解《大 QMT 客户端切换说明》
+							我已阅读并理解《交易模式切换说明》
 						</Label>
 					</div>
 				</div>

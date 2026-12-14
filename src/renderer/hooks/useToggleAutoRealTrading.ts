@@ -11,6 +11,7 @@
 import {
 	isAutoRocketAtom,
 	isMinDataUpdatingAtom,
+	minDataModeAtom,
 	isUpdatingAtom,
 } from "@/renderer/store"
 import {
@@ -23,21 +24,20 @@ import type {
 	SelectStgType,
 	StgGroupType,
 } from "@/renderer/types/strategy"
-import dayjs from "dayjs"
 import { useAtom, useAtomValue } from "jotai"
 import { useCallback, useMemo } from "react"
 import { toast } from "sonner"
 
 export const useToggleAutoRealTrading = () => {
-	const isUpdating = useAtomValue(isUpdatingAtom) // -- 获取历史数据是否自动更新
-	const isMinDataUpdating = useAtomValue(isMinDataUpdatingAtom) // -- 获取实时数据是否自动更新
+	const [, setHistory] = useAtom(isUpdatingAtom) // -- 获取历史数据是否自动更新
+	const [, setMinutes] = useAtom(isMinDataUpdatingAtom)
+	const mode = useAtomValue(minDataModeAtom) // -- 获取实时数据是否自动更新
 	const [isAutoRocket, setIsAutoRocket] = useAtom(isAutoRocketAtom) // -- 获取是否自动实盘
 	const selectStgList = useAtomValue(selectStgListAtom) // -- 获取选择的策略
 	const libraryType = useAtomValue(libraryTypeAtom)
 	const fusion = useAtomValue(fusionAtom)
 
-	const { setAutoTrading, getStoreValue, setStoreValue, killRocket } =
-		window.electronAPI
+	const { setAutoTrading, getStoreValue } = window.electronAPI
 
 	const strategies = useMemo(() => {
 		return libraryType === "pos" ? fusion : selectStgList
@@ -47,24 +47,18 @@ export const useToggleAutoRealTrading = () => {
 	 * @description 启动自动实盘
 	 */
 	const handleToggleAutoRocket = useCallback(
-		async (enable: boolean, showToast = true, ignoreUpdateCheck = false) => {
+		async (enable: boolean, showToast = true) => {
 			if (enable) {
-				if (
-					!ignoreUpdateCheck &&
-					(!isUpdating || !isMinDataUpdating)
-				) {
-					showToast &&
-						toast.warning(
-							"请在首页，先启动自动更新历史数据和实时数据",
-						)
-					return
+				const tradingMode = await getStoreValue("real_market_config.qmt_mode", "")
+				if (tradingMode !== "planA") {
+					if (showToast) toast.warning("当前内核仅支持券商特邀模式")
+					return false
 				}
-
 				if (
-					strategies.map(
+					!strategies.some(
 						(item: SelectStgType | StgGroupType | PosStrategyType) =>
 							(item.cap_weight ?? 1) > 0,
-					).length === 0
+					)
 				) {
 					showToast &&
 						toast.warning(
@@ -94,28 +88,33 @@ export const useToggleAutoRealTrading = () => {
 				}
 			}
 
-			const needToast = showToast && enable !== isAutoRocket // 是否需要toast, 如果状态相同，则不toast
-			setAutoTrading(enable) // 调用IPC
-			setIsAutoRocket(enable) // 设置atom状态
-			setStoreValue(
-				"last_heartbeat_time",
-				enable ? dayjs().format("HH:mm") : null,
-			)
-			!enable && (await killRocket())
-
-			if (needToast) {
-				toast.success(
-					enable && ignoreUpdateCheck
-						? "自动更新数据和自动实盘已开启"
-						: enable
-							? "自动实盘已开启"
-							: "已关闭自动实盘且终止相关进程",
-				)
+			try {
+				if (!(await setAutoTrading(enable, mode))) {
+					if (showToast)
+						toast.error("调度未切换，请检查登录、会员及数据更新状态")
+					return false
+				}
+				setIsAutoRocket(enable)
+				if (enable) {
+					setHistory(true)
+					setMinutes(true)
+				}
+				if (showToast && enable !== isAutoRocket) {
+					toast.success(
+						enable
+							? "策略调度已开启，仅更新数据和选股，不提交委托"
+							: "已暂停策略调度，正在计算的任务会继续完成",
+					)
+				}
+			} catch (err) {
+				toast.error("调度未切换", {
+					description: err instanceof Error ? err.message : "请检查本地配置",
+				})
+				return false
 			}
-
 			return true
 		},
-		[isUpdating, isMinDataUpdating],
+		[mode, strategies, isAutoRocket, setHistory, setMinutes, setIsAutoRocket],
 	)
 
 	return {

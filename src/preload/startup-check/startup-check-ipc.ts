@@ -12,7 +12,7 @@ import {
 	alignFolderAndDb,
 	analyzeDataConsistency,
 	checkNetworkConnectivity,
-	checkQmtConnect,
+	checkQmtConfig,
 	purgeDataRecycleBinItems,
 	readDataRecycleBin,
 	removeFromRecycleBin,
@@ -40,9 +40,9 @@ export const regStartupCheckIPC = () => {
 	)
 
 	ipcMain.handle(
-		"startup-check:qmt",
+		"startup-check:qmt-config",
 		async (): Promise<StartupCheckResult> => {
-			return await checkQmtConnect()
+			return await checkQmtConfig()
 		},
 	)
 

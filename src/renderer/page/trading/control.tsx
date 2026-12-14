@@ -8,55 +8,72 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/renderer/components/ui/dropdown-menu"
 import TradeCtrlBtn from "@/renderer/components/trade-ctrl-btn"
 import { Badge } from "@/renderer/components/ui/badge"
 import { Button } from "@/renderer/components/ui/button"
 import { useToggleAutoRealTrading } from "@/renderer/hooks"
 import { csvFileNameAtom, realConfigEditModalAtom } from "@/renderer/store"
-import { backtestConfigAtom, libraryTypeAtom } from "@/renderer/store/storage"
+import { backtestConfigAtom } from "@/renderer/store/storage"
 import { useQuery } from "@tanstack/react-query"
 import { useAtomValue, useSetAtom } from "jotai"
-import { Settings } from "lucide-react"
-import { useEffect, useState } from "react"
+import { ChevronDown, Settings } from "lucide-react"
 import { RealResultProvider } from "../backtest/context"
 import { RunResultTable } from "../backtest/results"
 
 export default function TradingControl() {
-	const { loadAquaTradingInfo, getStoreValue } = window.electronAPI
+	const { loadAquaTradingInfo } = window.electronAPI
 	const backtestConfig = useAtomValue(backtestConfigAtom)
-	const [_, setSelectModuleTimes] = useState<string[]>([])
 
 	const setRealConfigEditModal = useSetAtom(realConfigEditModalAtom)
 
-	const { isAutoRocket } = useToggleAutoRealTrading()
+	const { isAutoRocket, handleToggleAutoRocket } = useToggleAutoRealTrading()
 
 	const { data, isLoading } = useQuery({
 		queryKey: ["load-aqua-trading-info"],
 		queryFn: () => loadAquaTradingInfo(),
 		refetchInterval: 7 * 1000,
 	})
-	const libraryType = useAtomValue(libraryTypeAtom)
+
 	const csvFileName = useAtomValue(csvFileNameAtom)
 
-	useEffect(() => {
-		getStoreValue("schedule.selectModule", []).then((selectModuleTimes) => {
-			setSelectModuleTimes(selectModuleTimes as string[])
-		})
-	}, [setSelectModuleTimes])
 	return (
 		<>
 			<div className="mx-auto w-full">
 				<div className="flex items-center gap-2">
-					<TradeCtrlBtn onClick={() => setRealConfigEditModal(true)} />
-
-					<Button
-						variant="outline"
-						disabled={isAutoRocket}
-						onClick={() => setRealConfigEditModal(true)}
-					>
-						<Settings className="mr-2 size-4" /> 配置实盘参数
-					</Button>
-
+					<div className="inline-flex items-stretch">
+						<TradeCtrlBtn
+							className="rounded-r-none"
+							onClick={async () => {
+								await handleToggleAutoRocket(true)
+							}}
+						/>
+						<DropdownMenu>
+							<DropdownMenuTrigger asChild>
+								<Button
+									variant="outline"
+									className="rounded-l-none px-2"
+									aria-label="配置运行参数"
+								>
+									<ChevronDown className="size-4" />
+								</Button>
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="start">
+								<DropdownMenuItem
+									disabled={isAutoRocket}
+									onSelect={() => setRealConfigEditModal(true)}
+								>
+									<Settings className="mr-2 size-4" />
+									配置运行参数
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</div>
 					<div className="flex items-center gap-3 ml-2">
 						<div className="h-6 w-[2px] bg-neutral-300" />
 
@@ -88,6 +105,17 @@ export default function TradingControl() {
 					</div>
 				</div>
 
+				<div
+					role="status"
+					className="mt-3 flex flex-wrap items-center gap-3 text-sm"
+				>
+					<Badge variant={isAutoRocket ? "default" : "outline"}>
+						{isAutoRocket ? "策略调度已开启" : "策略调度未开启"}
+					</Badge>
+					<span className="text-muted-foreground">
+						券商未接入 · 仅更新数据和计算选股结果，不提交委托
+					</span>
+				</div>
 				<hr className="my-2" />
 				<RealResultProvider>
 					<div className="space-y-2 xl:space-y-3">

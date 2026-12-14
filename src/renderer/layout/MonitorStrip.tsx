@@ -47,9 +47,9 @@ interface MonitorChip {
 }
 
 const ACCOUNT_MONITOR_CHIP: MonitorChip = {
-	label: "账户",
-	value: "1/3 在线",
-	status: "ok",
+	label: "券商",
+	value: "未接入",
+	status: "idle",
 	to: `${TRADING_SECTION_ROUTE}?tab=real_trading`,
 	navTab: REAL_TRADING_TAB_NAME,
 }
@@ -84,14 +84,6 @@ function getSystemKernelVersionUpdateLevel(
 			appVersions?.fusion ?? [],
 		),
 	]
-
-	levels.push(
-		getKernelVersionUpdateLevel(
-			localVersions?.rocketVersion,
-			appVersions?.latest?.rocket,
-			appVersions?.rocket ?? [],
-		),
-	)
 
 	return mergeKernelVersionUpdateLevels(levels)
 }

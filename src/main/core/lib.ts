@@ -52,7 +52,7 @@ export async function getAppAndKernalVersions() {
 		const { version } = PACKAGE_INFO
 		const fuelVersion = await getKernelVersion("fuel")
 		const fusionVersion = await getKernelVersion("fusion")
-		const rocketVersion = await getKernelVersion("rocket")
+		const rocketVersion = "未接入"
 		const scmVersion = await getKernelVersion("scm")
 		const clientVersion = version
 

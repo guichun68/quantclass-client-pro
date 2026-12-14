@@ -12,6 +12,7 @@ import { networkInterfaces } from "node:os"
 import {
 	setAutoMinData,
 	setAutoTrading,
+	scheduleSnapshot,
 	setAutoUpdate,
 	systemState,
 } from "@/main/lib/scheduler.js"
@@ -25,10 +26,11 @@ async function toggleHandler(): Promise<void> {
 }
 
 async function setAutoTradingHandler(): Promise<void> {
+	ipcMain.handle("schedule-snapshot", () => scheduleSnapshot())
 	ipcMain.handle(
 		"set-auto-trading",
-		(_event: { sender: any }, isOn: boolean) => {
-			return setAutoTrading(isOn)
+		(_event: { sender: any }, isOn: boolean, mode: "fast" | "stable") => {
+			return setAutoTrading(isOn, mode)
 		},
 	)
 }

@@ -19,6 +19,7 @@ import { createWindow } from "@/main/lib/createWindow.js"
 import DBManager from "@/main/lib/db-manager.js"
 import { resetMinDataRoundsRunningForToday } from "@/main/lib/min-data-rounds-startup.js"
 import { refreshRealTradingBackupSchedule } from "@/main/lib/real-trading-backup.js"
+import { process_manager } from "@/main/lib/process.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
 import { createTray } from "@/main/lib/tray.js"
 import { runMigrations } from "@/main/migration/runner.js"
@@ -26,8 +27,6 @@ import server from "@/main/server/index.js"
 import { cleanupDB } from "@/main/server/middleware/db.js"
 import {
 	cleanLockFiles,
-	killAllKernalByForce,
-	killAllKernalByName,
 	startServerOnAvailablePort,
 } from "@/main/utils/tools.js"
 import logger from "@/main/utils/wiston.js"
@@ -196,8 +195,6 @@ if (!gotTheLock) {
 	app.on("activate", async () => {
 		const win = windowManager.getWindowById()
 
-		// 强制杀掉所有相关的进程
-		await killAllKernalByForce(true)
 
 		if (win) {
 			if (win.isMinimized() || !win.isVisible()) {
@@ -237,8 +234,8 @@ if (!gotTheLock) {
 	// 当退出流程全部完成后触发
 	app.on("quit", async (_, exitCode) => {
 		// 在这里添加你的清理或保存操作
+		process_manager.stopOwned()
 		await cleanLockFiles()
-		await killAllKernalByName()
 		logger.info(`应用已退出，退出码：${exitCode}`)
 	})
 }

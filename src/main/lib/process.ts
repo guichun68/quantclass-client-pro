@@ -12,7 +12,7 @@ import {
 	type ChildProcessWithoutNullStreams,
 	type SpawnOptionsWithoutStdio,
 	exec,
-	execSync,
+	execFileSync,
 	spawn,
 } from "node:child_process"
 import fs from "node:fs"
@@ -20,21 +20,12 @@ import { updateKernal } from "@/main/core/runpy.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
 import { userStore } from "@/main/lib/userStore.js"
 import store, { CONFIG_PATH, ROCKET_STR_INFO_PATH } from "@/main/store/index.js"
-import {
-	isKernalRunning,
-	isPidRunning,
-	killKernalByForce,
-} from "@/main/utils/tools.js"
+import { isKernalRunning } from "@/main/utils/tools.js"
 import logger from "@/main/utils/wiston.js"
 import { platform } from "@electron-toolkit/utils"
 import dayjs from "dayjs"
-import Store from "electron-store"
-import iconv from "iconv-lite"
-import { isUndefined } from "lodash-es"
 import { getKernalPath } from "../utils/common.js"
 import windowManager from "./WindowManager.js"
-
-const _store = new Store()
 
 export class ProcessManage {
 	private processes: Map<
@@ -42,6 +33,7 @@ export class ProcessManage {
 		{
 			action: string
 			createdAt: string
+			child: ChildProcessWithoutNullStreams
 			pid?: number
 			kernel: "fuel" | "rocket" | "fusion" | "scm"
 		}
@@ -70,6 +62,7 @@ export class ProcessManage {
 			return undefined
 		}
 		this.processes.set(childProcess.pid, {
+			child: childProcess,
 			action,
 			createdAt,
 			pid: childProcess.pid,
@@ -81,39 +74,7 @@ export class ProcessManage {
 			logger.info(
 				`[${kernel}] Process ${childProcess.pid} ${action} exited with code ${code} and signal ${signal}`,
 			)
-			try {
-				const killCommand = (pid: string) =>
-					platform.isWindows ? `taskkill /PID ${pid} /T /F` : `kill -9 ${pid}`
-
-				if (isPidRunning(childProcess.pid!.toString())) {
-					const output = execSync(killCommand(childProcess.pid!.toString()))
-					// -- Windows 下对输出进行 GBK 解码
-					const decodedOutput = platform.isWindows
-						? iconv.decode(output, "gbk")
-						: output.toString("utf-8")
-
-					if (decodedOutput) {
-						logger.info(`[proc] 进程终止输出: ${decodedOutput}`)
-					}
-				}
-			} catch (e) {
-				const error = e as Error & { stdout?: Buffer; stderr?: Buffer }
-				// -- Windows 下对错误信息进行 GBK 解码
-				const errorMessage =
-					platform.isWindows && error.stderr
-						? iconv.decode(error.stderr, "gbk")
-						: error.message
-
-				logger.info(
-					`[${kernel}] 进程 ${childProcess.pid} 不存在，无需终止。${errorMessage}`,
-				)
-			} finally {
-				// 删除临时文件夹
-				this.processes.delete(childProcess.pid!)
-				logger.info(
-					`[${kernel}] 删除之后的processes:${JSON.stringify(this.processes)}`,
-				)
-			}
+			this.processes.delete(childProcess.pid!)
 		})
 		// console.log("44444")
 
@@ -124,55 +85,30 @@ export class ProcessManage {
 		return this.processes.has(pid)
 	}
 
-	async killProcess(pid: number): Promise<boolean> {
-		logger.info(`传递进来的 PID: ${pid}`)
-		const action = this.processes.get(pid)
-		!isUndefined(action) &&
-			logger.info(`终止进程 PID: ${JSON.stringify(action)}`)
-
-		if (action) {
-			try {
-				// 根据操作系统执行相应的命令来结束进程
-				if (platform.isWindows) {
-					const is_running = process.kill(pid, 0)
-					if (is_running) {
-						exec(`taskkill /PID ${pid} /T /F`)
-						logger.info(`进程 ${pid} 已被终止`)
-					}
-				} else {
-					exec(`kill ${pid}`)
-				}
-			} catch (e) {
-				// 忽略错误，因为进程可能已经不存在
-				logger.error(`终止进程 ${pid} 时出错: ${e}`)
-			}
-			console.log("1111111")
-
-			if (action.action === "自动更新所有数据") {
-				await killKernalByForce("fuel")
-			}
-			if (action.kernel === "fusion") {
-				await killKernalByForce("fusion")
-			}
-			if (action.action === "启动 rocket") {
-				await killKernalByForce("rocket")
-			}
-
-			console.log("22222")
-
-			// 检查对应 pid 是否还存在，不存在了再 delete
-			if (!process.kill(pid, 0)) {
-				this.processes.delete(pid)
-				logger.info(`进程 PID ${pid} 已被终止`)
+	// 5.1 与本地版共享内核文件，仅停止本实例创建的进程树。
+	killProcess(pid: number): boolean {
+		const child = this.processes.get(pid)?.child
+		if (!child || child.exitCode !== null || child.signalCode !== null)
+			return false
+		try {
+			if (platform.isWindows) {
+				execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
+					windowsHide: true,
+					stdio: "ignore",
+				})
 				return true
 			}
-			console.log("没有走if")
-			logger.info(`进程 PID ${pid} 仍在运行`)
+			return child.kill()
+		} catch {
+			logger.warn("未能停止本地内核进程 " + pid)
 			return false
 		}
-		logger.info(`未找到 PID 为 ${pid} 的进程`)
+	}
 
-		return false
+	stopOwned(kernel?: string) {
+		for (const [pid, entry] of this.processes) {
+			if (!kernel || entry.kernel === kernel) this.killProcess(pid)
+		}
 	}
 
 	getRunningProcesses() {
@@ -200,6 +136,7 @@ export const execBin = async (
 	action: string,
 	kernel: "fuel" | "rocket" | "fusion" | "scm" = "fuel",
 	extraEnv?: string | Record<string, string>,
+	canStart?: () => boolean,
 ) => {
 	try {
 		const api_key = await store.getSetting("api_key", "")
@@ -220,6 +157,8 @@ export const execBin = async (
 		}
 
 		// -- 根据指定的内核选择相应的执行文件路径
+		if (kernel === "rocket")
+			throw new Error("本地版未接入券商委托，不能启动 Rocket")
 		const binPath = await getKernalPath(kernel)
 		const isKernalExist = fs.existsSync(binPath)
 
@@ -236,12 +175,11 @@ export const execBin = async (
 
 		const fuelRunning = await isKernalRunning("fuel")
 		const fusionRunning = await isKernalRunning("fusion")
-		const rocketRunning = await isKernalRunning("rocket", true)
 		if (platform.isMacOS) exec(`chmod +x ${binPath}`)
 
 		logger.info(`[exec-${kernel}] 内核路径: ${binPath}`)
 		logger.info(
-			`[exec-${kernel}] fuel(${fuelRunning})、rocket(${rocketRunning})、fusion(${fusionRunning})`,
+			`[exec-${kernel}] fuel(${fuelRunning})、fusion(${fusionRunning})`,
 		)
 
 		// 仅阻止重复启动「自动更新所有数据」，允许历史数据与实时数据更新（min_data）同时执行
@@ -258,11 +196,6 @@ export const execBin = async (
 			logger.warn(`[exec-${kernel}] 仍在运行中，退出 execBin`)
 			return
 		}
-		if (rocketRunning && kernel === "rocket" && args[0] !== "load") {
-			logger.warn(`[exec-${kernel}] 仍在运行中，退出 execBin`)
-			return
-		}
-
 		if (
 			kernel === "fusion" &&
 			action === "选股" &&
@@ -284,7 +217,10 @@ export const execBin = async (
 		logger.info(`export ROCKET_STR_INFO_PATH=${ROCKET_STR_INFO_PATH}`)
 		logger.info(`~% ${kernel} ${args.join(" ")}`)
 
-		const useOpenSell = _store.get("real_market_config.use_open_sell", "0")
+		const useOpenSell = await store.getValue(
+			"real_market_config.use_open_sell",
+			"0",
+		)
 
 		return new Promise((resolve, reject) => {
 			// -- 内核目录
@@ -313,6 +249,7 @@ export const execBin = async (
 				FUEL_ACCESS_TOKEN: accessToken ?? "",
 			}
 
+			if (canStart && !canStart()) return resolve(undefined)
 			const pythonProcess = process_manager.spawnProcess(
 				binPath,
 				args,

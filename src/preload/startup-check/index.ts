@@ -25,8 +25,8 @@ export type {
 export const startupCheckIPC = {
 	checkStartupNetwork: () =>
 		ipcRenderer.invoke("startup-check:network") as Promise<StartupCheckResult>,
-	checkStartupQmtConnect: () =>
-		ipcRenderer.invoke("startup-check:qmt") as Promise<StartupCheckResult>,
+	checkStartupQmtConfig: () =>
+		ipcRenderer.invoke("startup-check:qmt-config") as Promise<StartupCheckResult>,
 	checkDataConsistencyAnalyze: () =>
 		ipcRenderer.invoke(
 			"startup-check:data:analyze",

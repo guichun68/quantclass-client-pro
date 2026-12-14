@@ -193,7 +193,7 @@ export function getAutoTradingStatus(c: Context<Env>) {
 	return c.json({
 		code: 200,
 		message: "success",
-		data: { enabled: systemState.isSetAutoTrading },
+		data: { enabled: false, selectionEnabled: systemState.isSetAutoTrading },
 	})
 }
 
@@ -216,13 +216,14 @@ export async function setAutoTradingStatus(c: Context<Env>) {
 	}
 
 	try {
+		if (enabled) return c.json({code: 409, message: "本地版不支持券商委托，请在客户端开启策略调度"}, 409)
 		const updated = await setAutoTrading(enabled)
 		if (!updated || systemState.isSetAutoTrading !== enabled) {
 			return c.json({ code: 503, message: "自动实盘调度器启动失败" }, 503)
 		}
 		return c.json({
 			code: 200,
-			message: enabled ? "已开启自动实盘" : "已关闭自动实盘",
+			message: "已暂停策略调度",
 			data: {
 				enabled: systemState.isSetAutoTrading,
 				autoUpdateEnabled: systemState.isSetAutoUpdate,

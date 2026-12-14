@@ -23,12 +23,11 @@ const sharedConfig = {
 
 export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, process.cwd())
+	const baseUrl = JSON.stringify(env.VITE_BASE_URL || "https://api.quantclass.cn")
 
 	// 定义需要在各个进程中使用的环境变量
 	const envVars = {
-		"process.env.VITE_BASE_URL": JSON.stringify(
-			env.VITE_BASE_URL || "https://api.quantclass.cn",
-		),
+		"process.env.VITE_BASE_URL": baseUrl,
 		"process.env.VITE_XBX_ENV": JSON.stringify(env.VITE_XBX_ENV || mode),
 		"process.env.VITE_APP_VERSION": JSON.stringify(
 			env.VITE_APP_VERSION || "3.4.0",
@@ -83,7 +82,10 @@ export default defineConfig(({ mode }) => {
 		},
 		renderer: {
 			...sharedConfig,
-			define: envVars,
+			define: {
+				...envVars,
+				"import.meta.env.VITE_BASE_URL": baseUrl,
+			},
 			// @ts-ignore
 			plugins: [
 				react({

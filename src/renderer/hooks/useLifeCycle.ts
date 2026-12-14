@@ -8,6 +8,8 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import { useRef } from "react"
+import { mainAccount } from "@/renderer/utils/trading-mode"
 import {
 	POS_MGMT_STRATEGY_CONFIG,
 	SELECT_STOCK_STRATEGY_CONFIG,
@@ -16,11 +18,12 @@ import {
 import { useConfig } from "@/renderer/hooks/useConfig"
 import { useHandleTimeTask } from "@/renderer/hooks/useHandleTimeTask"
 import { useMinDataSchedule } from "@/renderer/hooks/useMinDataSchedule"
-import { useToggleAutoRealTrading } from "@/renderer/hooks/useToggleAutoRealTrading"
 import { onPowerStatus, unPowerStatusListener } from "@/renderer/ipc/listener"
 
 import {
 	isFullscreenAtom,
+	isAutoRocketAtom,
+	isMinDataUpdatingAtom,
 	isUpdatingAtom,
 	loadingAnimeAtom,
 } from "@/renderer/store"
@@ -63,7 +66,10 @@ export const useLifeCycle = () => {
 	// -- 状态管理
 	const [config] = useConfig()
 	const { refetchLocalVersions } = useLocalVersions()
-	const isUpdating = useAtomValue(isUpdatingAtom)
+	const [isUpdating, setHistory] = useAtom(isUpdatingAtom)
+	const setSelection = useSetAtom(isAutoRocketAtom)
+	const setMinutes = useSetAtom(isMinDataUpdatingAtom)
+	const unsubscribe = useRef<(() => void) | undefined>(undefined)
 	const isAutoLogin = useAtomValue(isAutoLoginAtom)
 	useAtom(versionsEffectAtom) // -- 监听版本更新
 	useAppVersions() // -- 检查远程版本
@@ -73,7 +79,7 @@ export const useLifeCycle = () => {
 	useUserInfoSync() // -- 同步用户信息，一分钟轮询一次
 	const { syncSelectStgList } = useStrategyManager()
 	const { syncFusion } = useFusionManager()
-	const { handleToggleAutoRocket } = useToggleAutoRealTrading()
+
 	const { startMinDataSchedule } = useMinDataSchedule()
 	// const { mutateAsync } = useExtraWorkStatus()
 	const handleTimeTask = useHandleTimeTask()
@@ -105,7 +111,7 @@ export const useLifeCycle = () => {
 			qmt_path: "",
 			account_id: "",
 			qmt_port: "58610",
-			qmt_mode: "mini_qmt",
+			qmt_mode: "planX",
 			ws_host: "",
 			ws_port: "",
 			message_robot_url: "",
@@ -116,6 +122,9 @@ export const useLifeCycle = () => {
 		})
 
 		if (realMarketConfig && isWindows) {
+			const active = realMarketConfig.qmt_mode === "planA"
+				? realMarketConfig
+				: mainAccount((await getStoreValue("accounts", {})) ?? {})
 			setters.setRealMarketConfig((prevConfig) => ({
 				...prevConfig,
 				date_start:
@@ -126,11 +135,11 @@ export const useLifeCycle = () => {
 				filter_kcb: realMarketConfig.filter_kcb ? "1" : "0",
 				filter_cyb: realMarketConfig?.filter_cyb ? "1" : "0",
 				filter_bj: realMarketConfig?.filter_bj ? "1" : "0",
-				qmt_path: realMarketConfig?.qmt_path ?? "",
-				account_id: realMarketConfig?.account_id ?? "",
+				qmt_path: active.qmt_path ?? "",
+				account_id: active.account_id ?? "",
 				qmt_port: realMarketConfig?.qmt_port ?? "58610",
 				qmt_mode:
-					realMarketConfig?.qmt_mode === "qmt" ? "qmt" : "mini_qmt",
+					realMarketConfig?.qmt_mode === "planA" ? "planA" : "planX",
 				ws_host: realMarketConfig?.ws_host ?? "",
 				ws_port: realMarketConfig?.ws_port ?? "",
 				message_robot_url: realMarketConfig?.message_robot_url ?? "",
@@ -221,10 +230,10 @@ export const useLifeCycle = () => {
 
 	const initAutoLauncher = async (apiKey: string, uuid: string) => {
 		if (!apiKey || !uuid) return
-		const [isAutoLaunchUpdate, isAutoLaunchRealTrading, isAutoLaunchMinData] =
+		const [isAutoLaunchUpdate, isAutoLaunchMinData] =
 			await Promise.all([
 				getStoreValue("settings.is_auto_launch_update", false),
-				getStoreValue("settings.is_auto_launch_real_trading", false),
+
 				getStoreValue("settings.is_auto_launch_min_data", false),
 			])
 
@@ -236,19 +245,11 @@ export const useLifeCycle = () => {
 			await startMinDataSchedule(false)
 		}
 
-		const shouldStartRocket =
-			isAutoLaunchRealTrading && isAutoLaunchUpdate && isAutoLaunchMinData
-
-		if (shouldStartRocket) {
-			await handleToggleAutoRocket(true, false, true)
-		} else {
-			await handleToggleAutoRocket(false, false, true)
-		}
-
+		// 本地版需要手动确认启动，不能在初始化时启停其他客户端的 Rocket。
 		const parts: string[] = []
 		if (isAutoLaunchUpdate) parts.push("自动更新历史数据")
 		if (isAutoLaunchMinData) parts.push("自动更新实时数据")
-		if (shouldStartRocket) parts.push("自动实盘")
+
 		if (parts.length > 0) {
 			toast.success(`已为您开启：${parts.join("、")}`)
 		}
@@ -266,6 +267,10 @@ export const useLifeCycle = () => {
 		await initBacktestConfig(libraryType)
 
 		// -- 初始化监听器
+		unsubscribe.current = window.electronAPI.onSelectionPaused(reason => {
+			setSelection(false)
+			if (reason !== "已暂停策略调度") toast.info(reason)
+		})
 		onPowerStatus(handlePowerStatusChange)
 		subscribeScheduleStatus(
 			(_event, status) => status === "done" && refetchLocalVersions(),
@@ -280,10 +285,12 @@ export const useLifeCycle = () => {
 		const syncActiveStrategyLibrary =
 			libraryType === "pos" ? syncFusion : syncSelectStgList
 
-		await Promise.all([
-			syncActiveStrategyLibrary(),
-			initAutoLauncher(apiKey, uuid),
-		])
+		await syncActiveStrategyLibrary()
+		const state = await window.electronAPI.scheduleSnapshot()
+		setSelection(state.selection)
+		setHistory(state.history)
+		setMinutes(state.minutes)
+		if (!state.selection) await initAutoLauncher(apiKey, uuid)
 	})
 
 	// -- 更新效果
@@ -297,6 +304,7 @@ export const useLifeCycle = () => {
 
 	// -- 清理
 	useUnmount(async () => {
+		unsubscribe.current?.()
 		unSubscribeSendScheduleStatusListener()
 		removeReportErrorListener()
 		unPowerStatusListener()

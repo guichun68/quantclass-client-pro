@@ -21,8 +21,7 @@ import { ScrollArea } from "@/renderer/components/ui/scroll-area"
 import { AlertDialogProvider } from "@/renderer/context/alert-dialog"
 import { TRADING_SECTION_ROUTE } from "@/renderer/constant"
 import { usePermissionCheck } from "@/renderer/hooks"
-import { useHandleTimeTask, useScheduleTimes } from "@/renderer/hooks"
-import { useMinDataSchedule } from "@/renderer/hooks"
+import { useScheduleTimes } from "@/renderer/hooks"
 import { useToggleAutoRealTrading } from "@/renderer/hooks/useToggleAutoRealTrading"
 import ScheduleControl from "@/renderer/page/home/schedule"
 import BuyBlacklist from "@/renderer/page/trading/buy-blacklist"
@@ -56,8 +55,6 @@ export function TradingCard() {
 	const isMinDataUpdating = useAtomValue(isMinDataUpdatingAtom)
 	const { isAutoRocket, handleToggleAutoRocket } = useToggleAutoRealTrading()
 	const { selectScheduleTimes } = useScheduleTimes()
-	const handleTimeTask = useHandleTimeTask()
-	const { startMinDataSchedule } = useMinDataSchedule()
 	const libraryType = useAtomValue(libraryTypeAtom)
 	const selectStgList = useAtomValue(selectStgListAtom)
 	const fusion = useAtomValue(fusionAtom)
@@ -112,15 +109,15 @@ export function TradingCard() {
 					<span className="flex-1 min-w-0">
 						<b className="text-base font-[650] block tracking-tight">实盘</b>
 						<span className="text-xs text-muted-foreground">
-							单账户 · 多组合即将上线
+							账户 A · 券商未接入
 						</span>
 					</span>
 					{isAutoRocket ? (
 						<ButtonTooltip
 							content={
 								selectScheduleTimes.length > 0
-									? "点击暂停定时实盘（只在指定时间运行）"
-									: "点击暂停自动实盘"
+									? "点击暂停定时选股（只在指定时间运行）"
+									: "点击暂停策略调度"
 							}
 						>
 							<button
@@ -135,8 +132,8 @@ export function TradingCard() {
 						<ButtonTooltip
 							content={
 								selectScheduleTimes.length > 0
-									? "启动定时实盘（只在指定时间运行）"
-									: "启动自动实盘"
+									? "启动定时选股（只在指定时间运行）"
+									: "启动策略调度"
 							}
 						>
 							<button
@@ -227,7 +224,7 @@ export function TradingCard() {
 					<DialogHeader>
 						<DialogTitle className="flex items-center gap-2">
 							<Play size={20} />
-							启动自动实盘
+							启动策略调度
 						</DialogTitle>
 					</DialogHeader>
 					<div className="text-primary leading-relaxed space-y-2">
@@ -249,31 +246,19 @@ export function TradingCard() {
 							：会根据你策略库中的配置，自动实时计算选股结果。
 						</p>
 						<p>
-							<span className="font-bold">自动交易</span>
-							：成功配置QMT后，会根据最新选股指令进行自动交易
+							<span className="font-bold">券商委托</span>
+							：本地版未接入券商，仅更新数据和计算选股结果，不会发送委托。
 						</p>
 					</div>
 					<DialogFooter>
 						<Button
 							className="hover:cursor-pointer w-full"
 							onClick={async () => {
-								if (!isUpdating) {
-									await handleTimeTask(false)
-								}
-								if (!isMinDataUpdating) {
-									await startMinDataSchedule()
-								}
-								if (!isUpdating || !isMinDataUpdating) {
-									await handleToggleAutoRocket(true, true, true)
-								} else {
-									await handleToggleAutoRocket(true)
-								}
-
-								setConfirmStartAutoTrading(false)
+								if (await handleToggleAutoRocket(true)) setConfirmStartAutoTrading(false)
 							}}
 						>
 							<Play className="h-5 w-5 mr-0.5" />
-							启动自动实盘
+							启动策略调度
 						</Button>
 					</DialogFooter>
 				</DialogContent>

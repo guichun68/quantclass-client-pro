@@ -33,7 +33,7 @@ const CHIP_TEXT: Record<KernelStatusLevel, string> = {
 export function KernelModuleQueueChip() {
 	const { modules, processes, chipStatus, runningCount } =
 		useKernelModulesStatus()
-	const chipValue = `${runningCount}/3 运行中`
+	const chipValue = `${runningCount}/${modules.length} 运行中`
 
 	return (
 		<Popover>

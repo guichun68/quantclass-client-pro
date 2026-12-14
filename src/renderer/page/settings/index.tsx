@@ -26,7 +26,6 @@ import { useAlertDialog } from "@/renderer/context/alert-dialog"
 import { useHandleTimeTask, useToggleAutoRealTrading } from "@/renderer/hooks"
 import { useAppVersions } from "@/renderer/hooks/useAppVersion"
 import { useInvokeUpdateKernal } from "@/renderer/hooks/useInvokeUpdateKernal"
-import { usePermissionCheck } from "@/renderer/hooks/usePermissionCheck"
 import { useRealMarketConfig } from "@/renderer/hooks/useRealMarketConfig"
 import { useSettings } from "@/renderer/hooks/useSettings"
 import { useVersionCheck } from "@/renderer/hooks/useVersionCheck"
@@ -40,7 +39,6 @@ import type { KernalType } from "@/shared/types"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import {
 	Activity,
-	Blocks,
 	ChevronDown,
 	ChevronUp,
 	CircleArrowUp,
@@ -62,7 +60,7 @@ import { AboutPage } from "./about"
 export default function SettingsPage() {
 	const [showContributors, setShowContributors] = useState(false)
 	const { isMember } = useAtomValue(userAtom)
-	const { checkWithToast } = usePermissionCheck()
+
 	const [isAutoLogin, setIsAutoLogin] = useAtom(isAutoLoginAtom)
 
 	const { VITE_XBX_ENV } = import.meta.env
@@ -80,10 +78,6 @@ export default function SettingsPage() {
 
 	const { settings, updateSettings } = useSettings()
 	const { realMarketConfig, setPerformanceMode } = useRealMarketConfig()
-	const isAutoLaunchRealTrading = useMemo(() => {
-		return settings.is_auto_launch_real_trading
-	}, [settings.is_auto_launch_real_trading])
-
 	const isAutoLaunchUpdate = useMemo(() => {
 		return settings.is_auto_launch_update
 	}, [settings.is_auto_launch_update])
@@ -110,22 +104,6 @@ export default function SettingsPage() {
 		updateSettings(updates)
 		toast.dismiss()
 		toast.success(value ? "自动更新实时数据已开启" : "自动更新实时数据已关闭")
-	}
-
-	const handleSetIsAutoLaunchRealTrading = (value: boolean) => {
-		if (!checkWithToast({ requireMember: true, onlyIn2025: true }).isValid)
-			return
-
-		const updates: Partial<SettingsType> = {
-			is_auto_launch_real_trading: value,
-		}
-		if (value) {
-			updates.is_auto_launch_update = true
-			updates.is_auto_launch_min_data = true
-		}
-		updateSettings(updates)
-		toast.dismiss()
-		toast.success(value ? "实盘自动启动已开启" : "实盘自动启动已关闭")
 	}
 
 	const handleSetUserChoice = async (value: boolean) => {
@@ -190,7 +168,7 @@ export default function SettingsPage() {
 				await killAllKernals(true)
 
 				// -- 更新内核
-				for (const kernal of ["fuel", "fusion", "rocket"]) {
+				for (const kernal of ["fuel", "fusion"]) {
 					await invokeUpdateKernal(kernal as KernalType)
 				}
 				await refetchLocalVersions()
@@ -266,15 +244,6 @@ export default function SettingsPage() {
 							Icon={SquareFunction}
 							versionKey="fusionVersion"
 							appVersions={appVersions}
-						/>
-
-						<KernalVersion
-							name="rocket"
-							title="下单内核"
-							Icon={Blocks}
-							versionKey="rocketVersion"
-							appVersions={appVersions}
-							disabled={window.electron?.process?.platform === "darwin"}
 						/>
 					</>
 				</div>
@@ -468,15 +437,10 @@ export default function SettingsPage() {
 								启动自动实盘
 							</Label>
 							<p className="text-xs text-muted-foreground">
-								应用启动时开启自动实盘（开启后默认会开启自动更新历史数据和实时数据）。
+								本地版仅支持手动开启策略调度，不提交券商委托。
 							</p>
 						</div>
-						<Switch
-							id="is_auto_launch_real_trading"
-							checked={isAutoLaunchRealTrading}
-							disabled={!isMember}
-							onCheckedChange={handleSetIsAutoLaunchRealTrading}
-						/>
+						<Switch id="is_auto_launch_real_trading" checked={false} disabled />
 					</div>
 				)}
 

@@ -17,7 +17,7 @@ export { runFuelProbe } from "@/main/lib/startup-check/fuel-probe.js"
 export type { StartupCheckResult } from "@/main/lib/startup-check/network-qmt.js"
 export {
 	checkNetworkConnectivity,
-	checkQmtConnect,
+	checkQmtConfig,
 } from "@/main/lib/startup-check/network-qmt.js"
 
 export type { DataConsistencyReport } from "@/shared/types/startup-check.js"

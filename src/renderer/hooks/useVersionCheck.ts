@@ -44,7 +44,7 @@ export const useVersionCheck = () => {
 		return {
 			fuel: latestRemoteVersions?.fuel !== localVersions.fuelVersion,
 			fusion: latestRemoteVersions?.fusion !== localVersions.fusionVersion,
-			rocket: latestRemoteVersions?.rocket !== localVersions.rocketVersion,
+			rocket: false,
 		}
 	}, [appVersions?.latest, localVersions])
 

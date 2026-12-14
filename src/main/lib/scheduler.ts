@@ -8,6 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import { checkPlanAConfig } from "./plan-a.js"
 import windowManager from "@/main/lib/WindowManager.js"
 import { execBin } from "@/main/lib/process.js"
 import { userStore } from "@/main/lib/userStore.js"
@@ -16,7 +17,6 @@ import {
 	isAnyKernalBusy,
 	isKernalBusy,
 	isTradingTime,
-	killKernalByForce,
 } from "@/main/utils/tools.js"
 import logger from "@/main/utils/wiston.js"
 import { LIBRARY_TYPE } from "@/shared/constants.js"
@@ -32,6 +32,7 @@ import Store from "electron-store"
 import schedule from "node-schedule"
 
 const _store = new Store()
+_store.set("auto_real_trading", false)
 
 dayjs.extend(isBetween)
 
@@ -104,7 +105,7 @@ function getCurrent15m(): string {
 const setupScheduler = async (): Promise<schedule.Job> => {
 	// -- 重置已存在的调度任务
 	cancelScheduler()
-	const libraryType = (await _store.get(LIBRARY_TYPE, "pos")) as string
+
 	const mw = windowManager.getWindow()
 	try {
 		mw?.webContents.send("send-schedule-status", "init")
@@ -118,18 +119,19 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 	 * 定时任务：每分钟执行一次
 	 * - 检查网络状态
 	 * - 检查用户登录状态
-	 * - 唤醒 Rocket
+	 * - 检查 Plan A 策略调度状态
 	 * - 唤醒 Fuel
 	 * - 唤醒 Fusion
 	 */
 	systemState.job = schedule.scheduleJob("* * * * *", async () => {
+		const request = tradingRequest
 		logger.info(">>>>>>>>>>>>>>>> scheduler start <<<<<<<<<<<<<<<<")
 		const userAccount = await userStore.getUserAccount() // -- 获取用户状态
 		const allowConcurrentFuelTasks = isTradingTime()
 
 		mw?.webContents.send("send-schedule-status", "start")
 		logger.info(
-			`[scheduler] 自动数据: ${systemState.isSetAutoUpdate}, 自动下单: ${systemState.isSetAutoTrading}, 在线: ${systemState.isOnline}, 用户登录: ${userAccount?.isLoggedIn}`,
+			`[scheduler] 自动数据: ${systemState.isSetAutoUpdate}, 策略调度: ${systemState.isSetAutoTrading}, 在线: ${systemState.isOnline}, 用户登录: ${userAccount?.isLoggedIn}`,
 		)
 
 		// -- 检查网络状态
@@ -141,15 +143,15 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 
 		// -- 检查用户登录：未登录直接返回
 		if (!userAccount?.isLoggedIn) {
+			if (systemState.isSetAutoTrading)
+				pauseSelection("登录已失效，已暂停策略调度")
 			logger.info("[user] 用户未登录，跳过本轮调度")
 			return
 		}
 
-		// 2025-05-29，目前仍然只支持Windows系统下单，mac 上最多支持手动回测
 		const requireTrading = systemState.isSetAutoTrading && platform.isWindows
-
-		// -- 检查是否设置自动更新数据，如果设置了，唤醒 Rocket
-		if (requireTrading) await wakeUpRocket(userAccount, mw)
+		if (requireTrading && !userAccount.isMember)
+			pauseSelection("会员状态变化，已暂停策略调度")
 
 		if (
 			await isAnyKernalBusy(
@@ -185,8 +187,8 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 			}
 		}
 
-		// -- 当设置自动下单的时候，自动唤醒Fusion
-		if (requireTrading) {
+		// 数据更新可能耗时数分钟。暂停或重启后，旧轮次不可再触发选股。
+		if (requireTrading && selectionCurrent(request)) {
 			// -- 获取定时任务时间
 			const selectModuleTimes = (await _store.get(
 				"schedule.selectModule",
@@ -200,13 +202,13 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 				`[scheduler-select] 选股模块定时任务: ${selectModuleTimes}, 当前时间: ${current15m}, 是否更新: ${isScheduleSelectModule}`,
 			)
 
-			logger.info(`[libraryType] 策略类型${libraryType}`)
+			logger.info(`[libraryType] 策略类型${_store.get(LIBRARY_TYPE, "pos")}`)
 			if (await isKernalBusy("fusion")) {
 				logger.info("[fusion] 内核正忙，跳过本轮调度")
 			} else if (!isScheduleSelectModule) {
 				logger.info("[fusion] 非定时选股时间，跳过本轮选股")
 			} else {
-				await wakeUpFusion(userAccount, mw)
+				await wakeUpFusion(userAccount, mw, request)
 			}
 		} else {
 			logger.info("[scheduler] 未启用自动实盘或者非Windows系统，跳过本轮调度")
@@ -230,68 +232,19 @@ async function wakeUpFuel(mw) {
 	}
 }
 
-async function wakeUpFusion(userAccount: UserAccount, mw) {
+async function wakeUpFusion(userAccount: UserAccount, mw, request: number) {
 	if (!userAccount?.isMember || !platform.isWindows) {
 		logger.info(`[fusion] 非分享会状态，跳过fusion，${userAccount?.user}`)
 		return
 	}
 	try {
 		mw?.webContents.send("send-schedule-status", "fusion_start")
-		await execBin(["select", "trading"], "选股", "fusion")
+		await execBin(["select", "trading"], "选股", "fusion", undefined, () =>
+			selectionCurrent(request),
+		)
 	} catch (error) {
 		logger.info(`[fusion] runtime error(${error})`)
 	} finally {
-	}
-}
-
-// -- 处理实盘交易逻辑
-async function wakeUpRocket(userAccount: UserAccount, mw) {
-	// TODO: 启动之前，要检查以下QMT的设置是否OK
-	// -- 非 Windows 或非会员用户跳过实盘逻辑
-	if (!platform.isWindows) {
-		logger.info("[rocket] 非 Windows 系统，Rocket无法自动下单")
-		return
-	}
-
-	if (_store.get("real_market_config.account_id", "0") === "0") {
-		logger.info("[rocket] QMT账号为0，激活手动下单模式，不启动Rocket")
-		if (await isKernalBusy("rocket")) {
-			logger.info("[rocket] Rocket正在运行，强制杀死")
-			await killKernalByForce("rocket")
-		}
-		return
-	}
-
-	if (!userAccount?.isMember) {
-		logger.info(`[trade] 非分享会状态，跳过Rocket，${userAccount?.user}`)
-		return
-	}
-
-	// -- 交易条件检查
-	const shouldWakeUp = isTradingTime()
-	if (!shouldWakeUp) {
-		logger.info("[rocket] 非交易日，不唤醒Rocket")
-		mw?.webContents.send("send-schedule-status", "noTradingTime")
-		// await new Promise((resolve) => setTimeout(resolve, 10000))
-		return
-	}
-	// -- 启动 rocket
-	mw?.webContents.send("send-schedule-status", "rocket_start")
-	await startRocketIfNeeded()
-}
-
-// -- 启动 rocket 服务
-async function startRocketIfNeeded() {
-	logger.info("[rocket] 交易时间，确认 rocket 状态")
-	const rocketBusy = await isKernalBusy("rocket")
-	if (!rocketBusy) {
-		try {
-			await execBin(["run"], "启动 rocket", "rocket")
-		} catch (e) {
-			logger.error(`[rocket] 异常 ${e}`)
-		}
-	} else {
-		logger.warn("[rocket] 已在运行中，跳过操作")
 	}
 }
 
@@ -305,6 +258,7 @@ const setAutoUpdate = async (isOn: boolean): Promise<void> => {
 
 	// -- 如果关闭自动更新，取消定时任务
 	if (!isOn) {
+		pauseSelection("历史数据更新已暂停")
 		cancelScheduler()
 		return
 	}
@@ -316,6 +270,7 @@ const setAutoUpdate = async (isOn: boolean): Promise<void> => {
 	} catch (error) {
 		// -- schedule 启动失败
 		systemState.isSetAutoUpdate = false
+		pauseSelection("历史数据更新失败，已暂停策略调度")
 		const mainWindow = windowManager.getWindow()
 		mainWindow?.webContents.send(
 			"send-update-status",
@@ -327,26 +282,68 @@ const setAutoUpdate = async (isOn: boolean): Promise<void> => {
 	}
 }
 
-const setAutoTrading = async (isOn: boolean): Promise<boolean> => {
-	// TODO: 启动之前，要检查以下QMT的设置是否OK
-	systemState.isSetAutoTrading = isOn
-	logger.info(`[trade] 自动交易: ${systemState.isSetAutoTrading}`) // -- 记录日志
+let tradingRequest = 0
+let activeConfig = ""
 
-	_store.set("auto_real_trading", systemState.isSetAutoTrading) // -- 保存到本地
-
-	// -- 如果启动实盘，自动更新也要开启
-	if (systemState.isSetAutoTrading) {
-		if (!systemState.isSetAutoUpdate) {
-			await setAutoUpdate(true) // -- 如果自动交易开启，自动更新也要开启
-		}
-		if (!systemState.isSetAutoUpdate) {
-			systemState.isSetAutoTrading = false
-			_store.set("auto_real_trading", false)
-			logger.error("[trade] 自动更新数据启动失败，未开启自动实盘")
-			return false
-		}
+export function scheduleSnapshot() {
+	return {
+		selection: systemState.isSetAutoTrading,
+		history: systemState.isSetAutoUpdate,
+		minutes: systemState.isSetAutoMinData,
 	}
+}
 
+function pauseSelection(reason: string) {
+	tradingRequest++
+	activeConfig = ""
+	if (!systemState.isSetAutoTrading) return
+	systemState.isSetAutoTrading = false
+	logger.info("[scheduler] " + reason)
+	windowManager.getWindow()?.webContents.send("selection-paused", reason)
+}
+
+function selectionCurrent(request: number) {
+	if (request !== tradingRequest || !systemState.isSetAutoTrading) return false
+	try {
+		if (activeConfig === checkPlanAConfig(true)) return true
+	} catch (error) {
+		logger.warn("[scheduler] " + String(error))
+	}
+	pauseSelection("账户、策略或目录变化，请检查配置后重新启动")
+	return false
+}
+
+// 仅调度 Fusion。真实委托、Rocket 心跳和策略调度不共享开启状态。
+const setAutoTrading = async (
+	isOn: boolean,
+	mode: "fast" | "stable" = "fast",
+): Promise<boolean> => {
+	if (!isOn) {
+		pauseSelection("已暂停策略调度")
+		return true
+	}
+	if (!platform.isWindows || systemState.isSetAutoTrading) return false
+	const request = ++tradingRequest
+	const user = await userStore.getUserAccount()
+	if (request !== tradingRequest || !user?.isLoggedIn || !user.isMember)
+		return false
+	const config = checkPlanAConfig(true)
+	if (!systemState.isSetAutoUpdate || !systemState.job)
+		await setAutoUpdate(true)
+	if (
+		request !== tradingRequest ||
+		!systemState.job ||
+		!systemState.isSetAutoUpdate
+	)
+		return false
+	if (config !== checkPlanAConfig(true))
+		throw new Error("配置已变化，请重新启动")
+	if (!systemState.isSetAutoMinData || !systemState.minDataJob)
+		setAutoMinData({ isOn: true, mode })
+	if (!systemState.minDataJob) throw new Error("实时数据调度创建失败")
+	activeConfig = config
+	systemState.isSetAutoTrading = true
+	logger.info("[scheduler] Plan A 策略调度已开启，券商委托未接入")
 	return true
 }
 
@@ -374,8 +371,7 @@ async function shouldRunMinDataSchedule(): Promise<
 	if (calendar.length === 0) {
 		return {
 			run: false,
-			message:
-				"[min-data] 未读到 period_offset.csv 交易日历，跳过本轮",
+			message: "[min-data] 未读到 period_offset.csv 交易日历，跳过本轮",
 		}
 	}
 
@@ -419,6 +415,8 @@ async function wakeUpMinData() {
 	}
 
 	if (!userAccount?.isLoggedIn) {
+		if (systemState.isSetAutoTrading)
+			pauseSelection("登录已失效，已暂停策略调度")
 		logger.info("[min-data] 用户未登录，跳过本轮")
 		mw?.webContents.send("min-data-schedule-status", {
 			type: "skipped",
@@ -475,6 +473,7 @@ const setAutoMinData = (options: {
 	)
 
 	if (!options.isOn) {
+		pauseSelection("实时数据更新已暂停")
 		cancelMinDataScheduler()
 		return
 	}

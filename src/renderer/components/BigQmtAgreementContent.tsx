@@ -8,48 +8,22 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-const BIG_QMT_TUTORIAL_URL = "https://bbs.quantclass.cn/thread/88365"
-
 export function BigQmtAgreementContent() {
-	const { openUrl } = window.electronAPI
-
 	return (
-		<div className="space-y-5 text-[13px] leading-7 text-foreground/85">
-			<section className="space-y-2">
-				<h3 className="text-sm font-semibold text-foreground">
-					一、大QMT客户端切换说明
-				</h3>
-				<p>
-					如果 miniQMT 可以正常使用，建议无需切换至大QMT。是否需要切换，请先咨询你的券商客户经理。
-				</p>
-				<p>
-					如确需切换，需要手动完成大QMT客户端配置，具体操作可参考：
-					<button
-						type="button"
-						className="text-primary underline underline-offset-2 hover:opacity-80"
-						onClick={() => openUrl(BIG_QMT_TUTORIAL_URL)}
-					>
-						Mini_QMT迁移至大QMT教程 - 量化小论坛
-					</button>
-					。
-				</p>
-			</section>
-
-			<section className="space-y-2">
-				<h3 className="text-sm font-semibold text-foreground">
-					二、切换大QMT的适用场景
-				</h3>
-				<p>
-					主要用于部分券商不提供或无法使用 miniQMT 的情况，作为兼容方案。
-				</p>
-			</section>
-
-			<section className="space-y-2">
-				<h3 className="text-sm font-semibold text-foreground">三、需要注意</h3>
-				<p>
-					大QMT的实时行情数据更新速度显著慢于 miniQMT，因此建议仅作为保底实时数据源使用。
-				</p>
-			</section>
+		<div className="space-y-4 text-sm leading-6">
+			<h3 className="font-semibold">默认模式（Plan X）</h3>
+			<p>
+				手动填写资金账号、QMT
+				安装路径和导出目录。切换模式后原有的默认模式配置会保留。
+			</p>
+			<h3 className="font-semibold">券商特邀（Plan A）</h3>
+			<p>
+				仅适用于合作券商已受邀的主账户。请升级券商大 QMT
+				终端，选择安装目录并填写账户号。此模式不使用 miniQMT。
+			</p>
+			<p>
+				本地版只检查配置、更新数据并调度选股。券商委托尚未接入，不会下单。
+			</p>
 		</div>
 	)
 }

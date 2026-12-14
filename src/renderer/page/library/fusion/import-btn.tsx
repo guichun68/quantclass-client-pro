@@ -351,7 +351,7 @@ export default function ImportStrategyButton() {
 									e.preventDefault()
 									e.stopPropagation()
 									setIsImporting(true)
-									handleToggleAutoRocket(false, true, true)
+									handleToggleAutoRocket(false)
 									const res = await selectFile({
 										filters: [{ name: "python", extensions: ["py"] }],
 									})
@@ -384,7 +384,7 @@ export default function ImportStrategyButton() {
 								variant={"destructive"}
 								onClick={async () => {
 									resetFusion() // 清空策略库
-									handleToggleAutoRocket(false, true, true).then(() => {
+									handleToggleAutoRocket(false).then(() => {
 										setDeleteOpen(false)
 										toast.success("清空成功")
 									})

@@ -47,7 +47,7 @@ export function useKernelModulesStatus() {
 	const researchKernel = useResearchKernel()
 
 	const modules = useMemo<KernelModuleItem[]>(() => {
-		const kernels: KernelKey[] = ["fuel", researchKernel, "rocket"]
+		const kernels: KernelKey[] = ["fuel", researchKernel]
 		return kernels.map((kernel) => ({
 			kernel,
 			shortLabel: MODULE_SHORT_LABELS[kernel],

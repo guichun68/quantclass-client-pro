@@ -52,7 +52,7 @@ export function SelfStarting() {
 					onClick={() => navigate(SETTINGS_PAGE)}
 				>
 					<div>开机启动自动实盘：</div>
-					<div>{settings.is_auto_launch_real_trading ? "✅" : "🈚️"}</div>
+					<div>手动启动</div>
 				</div>
 			</div>
 		</div>
