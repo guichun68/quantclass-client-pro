@@ -13,7 +13,7 @@ import { UpdateStatus, useUpdate } from "@/renderer/context/update-context"
 import {
 	onUpdateProgress,
 	unUpdateProgressListener,
-} from "@/renderer/ipc/listener"
+} from "@/renderer/ipc/Listener"
 import { useEffect } from "react"
 
 export const useAppUpdate = () => {

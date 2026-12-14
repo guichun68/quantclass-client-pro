@@ -18,7 +18,7 @@ import {
 import { useConfig } from "@/renderer/hooks/useConfig"
 import { useHandleTimeTask } from "@/renderer/hooks/useHandleTimeTask"
 import { useMinDataSchedule } from "@/renderer/hooks/useMinDataSchedule"
-import { onPowerStatus, unPowerStatusListener } from "@/renderer/ipc/listener"
+import { onPowerStatus, unPowerStatusListener } from "@/renderer/ipc/Listener"
 
 import {
 	isFullscreenAtom,

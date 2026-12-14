@@ -12,7 +12,7 @@ import { isUpdatingAtom } from "@/renderer/store"
 import { whiteListQueryAtom } from "@/renderer/store/whitelist"
 import { useAtomValue, useSetAtom } from "jotai"
 import { useEffect } from "react"
-// import { onPythonOutPut, unPythonOutPutListener } from "../ipc/listener"
+// import { onPythonOutPut, unPythonOutPutListener } from "../ipc/Listener"
 
 const { sendUpdateStatus } = window.electronAPI
 
