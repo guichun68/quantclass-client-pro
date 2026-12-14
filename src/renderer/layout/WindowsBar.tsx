@@ -8,7 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { APP_VERSION_YEAR, isWindows } from "@/renderer/constant"
+import { APP_VERSION_YEAR, isMac } from "@/renderer/constant"
 import { useOpenLoginWindow } from "@/renderer/layout/hooks/useOpenLoginWindow"
 import { cn } from "@/renderer/lib/utils"
 import { userAtom } from "@/renderer/store/user"
@@ -39,11 +39,11 @@ const WindowsBar = ({ toggleFullscreen }: { toggleFullscreen: () => void }) => {
 				<div
 					className={cn(
 						"app-drag-region flex items-center justify-between h-10 bg-background select-none w-full border-b pr-2",
-						isWindows ? "" : "pl-20",
+						isMac ? "pl-20" : "",
 					)}
 				>
 					<div className="flex items-center justify-center">
-						{isWindows && (
+						{!isMac && (
 							<div className="flex items-center px-2">
 								<img src={Img} alt="App Icon" className="w-4 h-4 mr-2" />
 								<span className="text-foreground text-sm">
@@ -95,7 +95,7 @@ const WindowsBar = ({ toggleFullscreen }: { toggleFullscreen: () => void }) => {
 
 					<MonitorStrip />
 
-					{isWindows && (
+					{!isMac && (
 						<div className="window-control-region flex items-center gap-4">
 							<ButtonTooltip content="最小化">
 								<div

@@ -8,8 +8,6 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { useRef } from "react"
-import { mainAccount } from "@/renderer/utils/trading-mode"
 import {
 	POS_MGMT_STRATEGY_CONFIG,
 	SELECT_STOCK_STRATEGY_CONFIG,
@@ -19,10 +17,12 @@ import { useConfig } from "@/renderer/hooks/useConfig"
 import { useHandleTimeTask } from "@/renderer/hooks/useHandleTimeTask"
 import { useMinDataSchedule } from "@/renderer/hooks/useMinDataSchedule"
 import { onPowerStatus, unPowerStatusListener } from "@/renderer/ipc/Listener"
+import { mainAccount } from "@/renderer/utils/trading-mode"
+import { useRef } from "react"
 
 import {
-	isFullscreenAtom,
 	isAutoRocketAtom,
+	isFullscreenAtom,
 	isMinDataUpdatingAtom,
 	isUpdatingAtom,
 	loadingAnimeAtom,
@@ -122,9 +122,10 @@ export const useLifeCycle = () => {
 		})
 
 		if (realMarketConfig && isWindows) {
-			const active = realMarketConfig.qmt_mode === "planA"
-				? realMarketConfig
-				: mainAccount((await getStoreValue("accounts", {})) ?? {})
+			const active =
+				realMarketConfig.qmt_mode === "planA"
+					? realMarketConfig
+					: mainAccount((await getStoreValue("accounts", {})) ?? {})
 			setters.setRealMarketConfig((prevConfig) => ({
 				...prevConfig,
 				date_start:
@@ -138,8 +139,7 @@ export const useLifeCycle = () => {
 				qmt_path: active.qmt_path ?? "",
 				account_id: active.account_id ?? "",
 				qmt_port: realMarketConfig?.qmt_port ?? "58610",
-				qmt_mode:
-					realMarketConfig?.qmt_mode === "planA" ? "planA" : "planX",
+				qmt_mode: realMarketConfig?.qmt_mode === "planA" ? "planA" : "planX",
 				ws_host: realMarketConfig?.ws_host ?? "",
 				ws_port: realMarketConfig?.ws_port ?? "",
 				message_robot_url: realMarketConfig?.message_robot_url ?? "",
@@ -230,12 +230,11 @@ export const useLifeCycle = () => {
 
 	const initAutoLauncher = async (apiKey: string, uuid: string) => {
 		if (!apiKey || !uuid) return
-		const [isAutoLaunchUpdate, isAutoLaunchMinData] =
-			await Promise.all([
-				getStoreValue("settings.is_auto_launch_update", false),
+		const [isAutoLaunchUpdate, isAutoLaunchMinData] = await Promise.all([
+			getStoreValue("settings.is_auto_launch_update", false),
 
-				getStoreValue("settings.is_auto_launch_min_data", false),
-			])
+			getStoreValue("settings.is_auto_launch_min_data", false),
+		])
 
 		if (isAutoLaunchUpdate) {
 			await handleTimeTask(false, false)
@@ -267,7 +266,7 @@ export const useLifeCycle = () => {
 		await initBacktestConfig(libraryType)
 
 		// -- 初始化监听器
-		unsubscribe.current = window.electronAPI.onSelectionPaused(reason => {
+		unsubscribe.current = window.electronAPI.onSelectionPaused((reason) => {
 			setSelection(false)
 			if (reason !== "已暂停策略调度") toast.info(reason)
 		})
