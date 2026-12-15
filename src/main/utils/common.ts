@@ -8,7 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { usesWine } from "./wine-fuel.js"
+import { usesWine } from "./wine-kernel.js"
 import { existsSync } from "node:fs"
 import fs from "node:fs/promises"
 // import { arch } from "node:os"

@@ -8,6 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import { isLinux } from "@/renderer/constant"
 import {
 	isAutoRocketAtom,
 	isMinDataUpdatingAtom,
@@ -49,7 +50,10 @@ export const useToggleAutoRealTrading = () => {
 	const handleToggleAutoRocket = useCallback(
 		async (enable: boolean, showToast = true) => {
 			if (enable) {
-				const tradingMode = await getStoreValue("real_market_config.qmt_mode", "")
+				const tradingMode = await getStoreValue(
+					"real_market_config.qmt_mode",
+					"",
+				)
 				if (tradingMode !== "planA") {
 					if (showToast) toast.warning("当前内核仅支持券商特邀模式")
 					return false
@@ -75,8 +79,7 @@ export const useToggleAutoRealTrading = () => {
 
 				if (
 					![
-						"qmt_path",
-						"qmt_port",
+						...(isLinux ? [] : ["qmt_path", "qmt_port"]),
 						"account_id",
 						"filter_cyb",
 						"filter_kcb",
@@ -90,14 +93,13 @@ export const useToggleAutoRealTrading = () => {
 
 			try {
 				if (!(await setAutoTrading(enable, mode))) {
-					if (showToast)
-						toast.error("调度未切换，请检查登录、会员及数据更新状态")
+					if (showToast) toast.error("启动请求已取消，请重新启动调度")
 					return false
 				}
 				setIsAutoRocket(enable)
 				if (enable) {
 					setHistory(true)
-					setMinutes(true)
+					if (!isLinux) setMinutes(true)
 				}
 				if (showToast && enable !== isAutoRocket) {
 					toast.success(
@@ -107,9 +109,14 @@ export const useToggleAutoRealTrading = () => {
 					)
 				}
 			} catch (err) {
-				toast.error("调度未切换", {
-					description: err instanceof Error ? err.message : "请检查本地配置",
-				})
+				const reason =
+					err instanceof Error
+						? err.message.replace(
+								/^Error invoking remote method 'set-auto-trading': (?:Error: )?/,
+								"",
+							)
+						: "请检查本地配置"
+				toast.error("调度未切换", { description: reason })
 				return false
 			}
 			return true

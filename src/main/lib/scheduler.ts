@@ -8,9 +8,9 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { checkPlanAConfig } from "./plan-a.js"
+import { checkPlanAConfig, supportsSelection } from "./plan-a.js"
 import windowManager from "@/main/lib/WindowManager.js"
-import { execBin } from "@/main/lib/process.js"
+import { ensureKernel, execBin } from "@/main/lib/process.js"
 import { userStore } from "@/main/lib/userStore.js"
 import { loadTradingDaysFromPeriodOffsetCsv } from "@/main/utils/common.js"
 import {
@@ -149,7 +149,7 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 			return
 		}
 
-		const requireTrading = systemState.isSetAutoTrading && platform.isWindows
+		const requireTrading = systemState.isSetAutoTrading && supportsSelection
 		if (requireTrading && !userAccount.isMember)
 			pauseSelection("会员状态变化，已暂停策略调度")
 
@@ -211,7 +211,7 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 				await wakeUpFusion(userAccount, mw, request)
 			}
 		} else {
-			logger.info("[scheduler] 未启用自动实盘或者非Windows系统，跳过本轮调度")
+			logger.info("[scheduler] 策略调度未开启或已暂停，跳过选股")
 		}
 		mw?.webContents.send("send-schedule-status", "done")
 		logger.info(">>>>>>>>>>>>>>>> scheduler done <<<<<<<<<<<<<<<<")
@@ -233,8 +233,8 @@ async function wakeUpFuel(mw) {
 }
 
 async function wakeUpFusion(userAccount: UserAccount, mw, request: number) {
-	if (!userAccount?.isMember || !platform.isWindows) {
-		logger.info(`[fusion] 非分享会状态，跳过fusion，${userAccount?.user}`)
+	if (!userAccount?.isMember || !supportsSelection) {
+		logger.info("[fusion] 当前账户或平台不支持选股")
 		return
 	}
 	try {
@@ -243,7 +243,9 @@ async function wakeUpFusion(userAccount: UserAccount, mw, request: number) {
 			selectionCurrent(request),
 		)
 	} catch (error) {
-		logger.info(`[fusion] runtime error(${error})`)
+		logger.error(`[fusion] runtime error(${error})`)
+		if (request === tradingRequest && process.platform === "linux")
+			pauseSelection("Fusion 执行失败，已暂停策略调度，请查看选股日志")
 	} finally {
 	}
 }
@@ -322,25 +324,37 @@ const setAutoTrading = async (
 		pauseSelection("已暂停策略调度")
 		return true
 	}
-	if (!platform.isWindows || systemState.isSetAutoTrading) return false
+	if (!supportsSelection)
+		throw new Error("策略调度支持 Windows 和 Linux x86_64")
+	if (systemState.isSetAutoTrading) return true
 	const request = ++tradingRequest
 	const user = await userStore.getUserAccount()
-	if (request !== tradingRequest || !user?.isLoggedIn || !user.isMember)
-		return false
-	const config = checkPlanAConfig(true)
+	if (request !== tradingRequest) return false
+	if (!user?.isLoggedIn) throw new Error("请先登录客户端")
+	if (!user.isMember) throw new Error("策略调度仅限分享会会员使用")
+	const linux = process.platform === "linux"
+	const config = checkPlanAConfig(true, !linux)
+	if (linux) {
+		for (const kernel of ["fuel", "fusion"] as const) {
+			await ensureKernel(kernel)
+			if (request !== tradingRequest) return false
+		}
+		if (config !== checkPlanAConfig(true))
+			throw new Error("下载期间配置已变化，请重新启动")
+	}
 	if (!systemState.isSetAutoUpdate || !systemState.job)
 		await setAutoUpdate(true)
-	if (
-		request !== tradingRequest ||
-		!systemState.job ||
-		!systemState.isSetAutoUpdate
-	)
-		return false
+	if (request !== tradingRequest) return false
+	if (!systemState.job || !systemState.isSetAutoUpdate)
+		throw new Error("历史数据调度创建失败，请检查数据更新日志")
 	if (config !== checkPlanAConfig(true))
 		throw new Error("配置已变化，请重新启动")
-	if (!systemState.isSetAutoMinData || !systemState.minDataJob)
-		setAutoMinData({ isOn: true, mode })
-	if (!systemState.minDataJob) throw new Error("实时数据调度创建失败")
+	// Linux 没有本地券商终端，不能把启动选股视为分钟行情已接通。
+	if (!linux) {
+		if (!systemState.isSetAutoMinData || !systemState.minDataJob)
+			setAutoMinData({ isOn: true, mode })
+		if (!systemState.minDataJob) throw new Error("实时数据调度创建失败")
+	}
 	activeConfig = config
 	systemState.isSetAutoTrading = true
 	logger.info("[scheduler] Plan A 策略调度已开启，券商委托未接入")

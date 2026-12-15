@@ -1,3 +1,4 @@
+import { isLinux } from "@/renderer/constant"
 import StockTimingView from "@/renderer/components/StockTimingView"
 /**
  * quantclass-client
@@ -135,7 +136,7 @@ export const RealMarketKanban = () => {
 							if (
 								!checkWithToast({
 									requireMember: true,
-									windowsOnly: true,
+									windowsOnly: !isLinux,
 								}).isValid
 							) {
 								return
@@ -272,7 +273,7 @@ export const RealMarketKanban = () => {
 								：会实时检查并自动完成数据的处理与存储，尽量保证本地数据是最新的。
 							</p>
 						)}
-						{!isMinDataUpdating && (
+						{!isLinux && !isMinDataUpdating && (
 							<p>
 								<span className="font-bold">自动更新实时数据</span>
 								：会在交易时段内自动获取分钟级 K

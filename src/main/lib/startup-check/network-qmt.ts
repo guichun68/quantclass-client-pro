@@ -10,7 +10,6 @@
 
 import { checkPlanAConfig } from "../plan-a.js"
 import logger from "@/main/utils/wiston.js"
-import { platform } from "@electron-toolkit/utils"
 
 export interface StartupCheckResult {
 	ok: boolean
@@ -81,12 +80,14 @@ export async function checkNetworkConnectivity(): Promise<StartupCheckResult> {
 export async function checkQmtConfig(): Promise<StartupCheckResult> {
 	const start = Date.now()
 	try {
-		if (!platform.isWindows) throw new Error("仅 Windows 支持实盘策略调度")
-		checkPlanAConfig()
+		const linux = process.platform === "linux"
+		checkPlanAConfig(false, !linux)
 		return {
 			ok: true,
 			message: "本地配置完整",
-			detail: "已检查账户配置、QMT 目录及数据和选股内核。未连接券商。",
+			detail: linux
+				? "已检查账户配置、数据目录设置和 Wine。启动时将检查并补齐内核，不连接券商。"
+				: "已检查账户配置、QMT 目录及数据和选股内核。未连接券商。",
 			durationMs: Date.now() - start,
 		}
 	} catch (err) {

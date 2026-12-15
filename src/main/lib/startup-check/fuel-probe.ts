@@ -16,7 +16,7 @@ import {
 import fs from "node:fs"
 import store, { CONFIG_PATH, ROCKET_STR_INFO_PATH } from "@/main/store/index.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
-import { kernelCommand } from "@/main/utils/wine-fuel.js"
+import { kernelCommand } from "@/main/utils/wine-kernel.js"
 import { getKernalPath } from "@/main/utils/common.js"
 import logger from "@/main/utils/wiston.js"
 import { platform } from "@electron-toolkit/utils"

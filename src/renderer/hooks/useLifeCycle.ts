@@ -12,6 +12,7 @@ import {
 	POS_MGMT_STRATEGY_CONFIG,
 	SELECT_STOCK_STRATEGY_CONFIG,
 	isWindows,
+	isLinux,
 } from "@/renderer/constant"
 import { useConfig } from "@/renderer/hooks/useConfig"
 import { useHandleTimeTask } from "@/renderer/hooks/useHandleTimeTask"
@@ -121,7 +122,7 @@ export const useLifeCycle = () => {
 			),
 		})
 
-		if (realMarketConfig && isWindows) {
+		if (realMarketConfig && (isWindows || isLinux)) {
 			const active =
 				realMarketConfig.qmt_mode === "planA"
 					? realMarketConfig

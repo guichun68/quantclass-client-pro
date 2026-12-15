@@ -16,7 +16,7 @@ import {
 } from "@/renderer/components/ui/card"
 import { H3 } from "@/renderer/components/ui/typography"
 // import { H3 } from "@/renderer/components/ui/typography"
-import { isWindows } from "@/renderer/constant"
+import { isLinux, isWindows } from "@/renderer/constant"
 import { isAutoRocketAtom, isUpdatingAtom } from "@/renderer/store"
 import { monitorProcessesQueryAtom } from "@/renderer/store/query"
 import { userAtom } from "@/renderer/store/user"
@@ -41,7 +41,7 @@ export const ProcessKanban = () => {
 	// 实盘交易权限检查
 	const canRealTrading =
 		VITE_XBX_ENV === "development" ||
-		(isMember && isWindows && VITE_XBX_ENV === "production")
+		(isMember && (isWindows || isLinux) && VITE_XBX_ENV === "production")
 
 	return (
 		<div className="flex flex-col gap-2">

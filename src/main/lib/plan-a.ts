@@ -1,9 +1,18 @@
 import fs from "node:fs"
 import path from "node:path"
+import { checkWineRuntime } from "@/main/utils/wine-kernel.js"
 import { CONFIG_PATH } from "@/main/store/index.js"
 
 // Plan A 的本地检查不代表已连接券商，也不写入 qmt_connect_ok。
-export function checkPlanAConfig(requireStrategies = false) {
+export const supportsSelection =
+	process.platform === "win32" ||
+	(process.platform === "linux" && process.arch === "x64")
+
+export function checkPlanAConfig(requireStrategies = false, checkFiles = true) {
+	if (!supportsSelection)
+		throw new Error("策略调度支持 Windows 和 Linux x86_64")
+	const linux = process.platform === "linux"
+	if (linux) checkWineRuntime()
 	const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"))
 	const market = config.real_market_config
 	if (market?.qmt_mode !== "planA")
@@ -14,25 +23,28 @@ export function checkPlanAConfig(requireStrategies = false) {
 		market.account_id.trim() === "0"
 	)
 		throw new Error("请填写主账户的资金账号")
-	const root = market.qmt_path
-	if (
-		!root ||
-		!path.isAbsolute(root) ||
-		!fs
-			.statSync(path.join(root, "bin.x64"), { throwIfNoEntry: false })
-			?.isDirectory()
-	)
-		throw new Error("请选择包含 bin.x64 的券商大 QMT 安装目录")
-	if (!String(market.qmt_port ?? "").trim())
-		throw new Error("请完善 QMT 端口配置")
+	const root = linux ? "" : market.qmt_path
+	if (!linux) {
+		if (
+			!root ||
+			!path.isAbsolute(root) ||
+			!fs
+				.statSync(path.join(root, "bin.x64"), { throwIfNoEntry: false })
+				?.isDirectory()
+		)
+			throw new Error("请选择包含 bin.x64 的券商大 QMT 安装目录")
+		if (!String(market.qmt_port ?? "").trim())
+			throw new Error("请完善 QMT 端口配置")
+	}
 	const data = config.settings?.all_data_path
 	if (!data || !path.isAbsolute(data)) throw new Error("请先设置数据目录")
-	for (const name of ["fuel", "fusion"]) {
-		const file = path.join(data, "code", name, name + ".exe")
-		const stat = fs.statSync(file, { throwIfNoEntry: false })
-		if (!stat?.isFile() || !stat.size)
-			throw new Error("缺少内核文件 " + path.basename(file))
-	}
+	if (checkFiles)
+		for (const name of ["fuel", "fusion"]) {
+			const file = path.join(data, "code", name, name + ".exe")
+			const stat = fs.statSync(file, { throwIfNoEntry: false })
+			if (!stat?.isFile() || !stat.size)
+				throw new Error("缺少内核文件 " + path.basename(file))
+		}
 	if (requireStrategies) {
 		const strategies =
 			(config.settings?.libraryType ?? "pos") === "pos"

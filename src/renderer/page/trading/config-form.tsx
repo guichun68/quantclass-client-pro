@@ -8,6 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import { isLinux } from "@/renderer/constant"
 import { BigQmtConfirmDialog } from "@/renderer/components/BigQmtConfirmDialog"
 import { CiccBseNoticeDialog } from "@/renderer/components/CiccBseNoticeDialog"
 import { ClearFactorCacheConfirmDialog } from "@/renderer/components/ClearFactorCacheConfirmDialog"
@@ -67,10 +68,10 @@ const { setStoreValue, getStoreValue, rendererLog, openUrl } =
 	window.electronAPI
 
 const QmtConfigFieldsSchema = z.object({
-	qmt_path: z.string().trim().min(1, "请选择 QMT 安装路径"),
+	qmt_path: z.string().trim(),
 	exported_dir: z.string(),
 	account_id: z.string().trim().min(1, { message: "账户号未填写" }),
-	qmt_port: z.string().min(1, { message: "QMT 端口号未填写" }),
+	qmt_port: z.string(),
 	qmt_mode: z.enum(["planX", "planA"]),
 	ws_host: z.string(),
 	ws_port: z.string(),
@@ -80,6 +81,19 @@ function refineQmtConfig(
 	data: z.infer<typeof QmtConfigFieldsSchema>,
 	ctx: z.RefinementCtx,
 ) {
+	if (isLinux && data.qmt_mode === "planA") return
+	if (!data.qmt_path)
+		ctx.addIssue({
+			code: "custom",
+			path: ["qmt_path"],
+			message: "请选择 QMT 安装路径",
+		})
+	if (!data.qmt_port.trim())
+		ctx.addIssue({
+			code: "custom",
+			path: ["qmt_port"],
+			message: "QMT 端口号未填写",
+		})
 	if (data.qmt_mode === "planX" && !data.exported_dir.trim()) {
 		ctx.addIssue({
 			code: "custom",
@@ -198,6 +212,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 	const qmtAccountId = qmtForm.watch("account_id")
 	const qmtMode = qmtForm.watch("qmt_mode")
 	const invited = qmtMode === "planA"
+	const linuxSelection = invited && isLinux
 	const isCiccBroker = getBrokerNameByAccountId(qmtAccountId ?? "") === "中金"
 	const isQmtCiccBroker =
 		getBrokerNameByAccountId(qmtAccountId ?? "") === "中金"
@@ -219,7 +234,7 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 		if (
 			!checkWithToast({
 				requireMember: true,
-				windowsOnly: true,
+				windowsOnly: !isLinux,
 				onlyIn2025: true,
 			}).isValid
 		) {
@@ -442,14 +457,16 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 				return
 			if (!(await save())) return
 			if (action === "save") return
-			setStatus(action === "check" ? "正在检查本地配置…" : "正在启动策略调度…")
+			setStatus(
+				action === "check"
+					? "正在检查本地配置…"
+					: isLinux
+						? "正在准备调度，首次启动可能需要下载 Fusion…"
+						: "正在启动策略调度…",
+			)
 			if (action === "check") {
 				const result = await window.electronAPI.checkStartupQmtConfig()
-				setStatus(
-					result.ok
-						? "本地配置完整，未连接券商"
-						: result.detail || result.message,
-				)
+				setStatus(result.detail || result.message)
 				return
 			}
 			if (await handleToggleAutoRocket(true)) setOpen(false)
@@ -548,9 +565,11 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 									</label>
 								</RadioGroup>
 								<p className="text-sm text-muted-foreground">
-									{invited
-										? "券商特邀 · 请在 QMT 配置中填写券商大 QMT 安装路径和受邀账户号。"
-										: "默认模式 · 请在 QMT 配置中填写安装路径、账户号和导出目录。"}
+									{linuxSelection
+										? "Linux 通过 Wine 更新数据和选股。请在 QMT 配置中填写受邀账户号，无需安装 QMT。"
+										: invited
+											? "券商特邀 · 请在 QMT 配置中填写券商大 QMT 安装路径和受邀账户号。"
+											: "默认模式 · 请在 QMT 配置中填写安装路径、账户号和导出目录。"}
 								</p>
 							</fieldset>
 							<div className="grid grid-cols-4 gap-x-4">
@@ -946,47 +965,53 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 						<fieldset disabled={busy} className="contents">
 							<div className="grid grid-cols-2 gap-4 gap-y-6">
 								<strong className="col-span-2">
-									{invited ? "券商特邀 · 大 QMT" : "默认模式 · 手动配置"}
+									{linuxSelection
+										? "券商特邀 · 本地选股"
+										: invited
+											? "券商特邀 · 大 QMT"
+											: "默认模式 · 手动配置"}
 								</strong>
-								<FormField
-									name="qmt_path"
-									control={qmtForm.control}
-									render={({ field }) => (
-										<FormItem>
-											<FormLabel className="flex items-center gap-2 flex-wrap">
-												<span>QMT 安装路径</span>
-												<span className="text-destructive">*</span>
-												<Badge className="font-semibold">
-													{invited ? "券商大 QMT" : "终端安装目录"}
-												</Badge>
-											</FormLabel>
-											<div className="flex w-full gap-2">
-												<FormControl className="flex-grow">
-													<Input
-														{...field}
-														readOnly
+								{!linuxSelection && (
+									<FormField
+										name="qmt_path"
+										control={qmtForm.control}
+										render={({ field }) => (
+											<FormItem>
+												<FormLabel className="flex items-center gap-2 flex-wrap">
+													<span>QMT 安装路径</span>
+													<span className="text-destructive">*</span>
+													<Badge className="font-semibold">
+														{invited ? "券商大 QMT" : "终端安装目录"}
+													</Badge>
+												</FormLabel>
+												<div className="flex w-full gap-2">
+													<FormControl className="flex-grow">
+														<Input
+															{...field}
+															readOnly
+															disabled={!user?.isMember}
+															onClick={() => handleFolderSelect.run("qmt_path")}
+															placeholder="请填写 qmt 安装路径..."
+														/>
+													</FormControl>
+													<Button
+														size="sm"
+														variant="outline"
 														disabled={!user?.isMember}
-														onClick={() => handleFolderSelect.run("qmt_path")}
-														placeholder="请填写 qmt 安装路径..."
-													/>
-												</FormControl>
-												<Button
-													size="sm"
-													variant="outline"
-													disabled={!user?.isMember}
-													onClick={(e) => {
-														e.preventDefault()
-														handleFolderSelect.run("qmt_path")
-													}}
-												>
-													<Folder className="mr-2 h-4 w-4" />
-													<span>选择文件夹</span>
-												</Button>
-											</div>
-											<FormMessage />
-										</FormItem>
-									)}
-								/>
+														onClick={(e) => {
+															e.preventDefault()
+															handleFolderSelect.run("qmt_path")
+														}}
+													>
+														<Folder className="mr-2 h-4 w-4" />
+														<span>选择文件夹</span>
+													</Button>
+												</div>
+												<FormMessage />
+											</FormItem>
+										)}
+									/>
+								)}
 
 								<FormField
 									name="account_id"

@@ -8,7 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import { usesWine, wineFuelRunning } from "./wine-fuel.js"
+import { usesWine, wineKernelRunning } from "./wine-kernel.js"
 import { execSync } from "node:child_process"
 import fs, { promises as fsPromises, readdirSync, unlinkSync } from "node:fs"
 import net from "node:net"
@@ -170,7 +170,7 @@ export const isKernalRunning = async (
 	kernal: KernalType,
 	strictMode = false,
 ) => {
-	if (usesWine(kernal)) return wineFuelRunning()
+	if (usesWine(kernal)) return wineKernelRunning(kernal)
 	let isRunning = false
 
 	// -- 严格模式下额外检查进程名

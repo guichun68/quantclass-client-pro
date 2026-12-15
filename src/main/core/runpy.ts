@@ -15,10 +15,10 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { promisify } from "node:util"
 import {
-	installWineFuel,
+	installWineKernel,
 	usesWine,
-	wineFuelRunning,
-} from "../utils/wine-fuel.js"
+	wineKernelRunning,
+} from "../utils/wine-kernel.js"
 import { getKernelVersion } from "@/main/core/lib.js"
 import windowManager from "@/main/lib/WindowManager.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
@@ -132,8 +132,8 @@ export async function downloadKernal(
 	version: string,
 	downloadUrl: string,
 ) {
-	if (usesWine(kernal) && wineFuelRunning())
-		return { success: false, error: "请等待 Fuel 任务完成后再更新" }
+	if (usesWine(kernal) && wineKernelRunning(kernal))
+		return { success: false, error: "请等待当前内核任务完成后再更新" }
 	const lockFileName = `update_${kernal.toLowerCase()}.app.lock`
 	if (await checkLock(lockFileName)) {
 		logger.info(`[${kernal}] 正在下载中，退出`)
@@ -186,11 +186,12 @@ export async function downloadKernal(
 		const buffer = Buffer.from(await res.arrayBuffer())
 
 		if (usesWine(kernal)) {
-			if (wineFuelRunning()) throw new Error("Fuel 正在运行，请稍后更新")
-			const backup = await installWineFuel(codeFolder, (dir) =>
+			if (wineKernelRunning(kernal))
+				throw new Error(kernal + " 正在运行，请稍后更新")
+			const backup = await installWineKernel(kernal, codeFolder, (dir) =>
 				new AdmZip(buffer).extractAllTo(dir, true),
 			)
-			if (backup) logger.info(`[fuel] 原内核目录已备份到 ${backup}`)
+			if (backup) logger.info(`[${kernal}] 原内核目录已备份到 ${backup}`)
 		} else {
 			await writeFile(kernalZipPath, buffer)
 			await fs.promises.rm(kernalFolderPath, { recursive: true, force: true })
@@ -290,7 +291,7 @@ export async function updateKernal(
 
 	logger.info(`[${kernal}] ${downloadVersion} 下载地址: ${downloadUrl}`)
 
-	// Linux Fuel 与 Windows 使用同一个包；仅 macOS 使用 -mac 包。
+	// Linux 的 Fuel 和 Fusion 与 Windows 使用同一个包；仅 macOS 使用 -mac 包。
 	if (!downloadUrl) throw new Error("未找到内核下载地址")
 	if (process.platform === "linux" && !usesWine(kernal))
 		return { success: false, error: "该内核暂未适配 Linux" }

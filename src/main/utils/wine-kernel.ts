@@ -6,21 +6,24 @@ import { promisify } from "node:util"
 const runFile = promisify(execFile)
 
 // Wine 内的 Windows PID 不能用宿主机 kill -0 判断。跟踪本进程启动的实例。
-const running = new Set<number>()
-export function trackWineFuel(pid: number) {
-	running.add(pid)
+type WineKernel = "fuel" | "fusion"
+const running = new Map<number, WineKernel>()
+export function trackWineKernel(kernel: WineKernel, pid: number) {
+	running.set(pid, kernel)
 	return () => running.delete(pid)
 }
-export function wineFuelRunning() {
-	return running.size > 0
+export function wineKernelRunning(kernel: WineKernel) {
+	return Array.from(running.values()).includes(kernel)
 }
 
-export function usesWine(kernel: string) {
-	return process.platform === "linux" && kernel === "fuel"
+export function usesWine(kernel: string): kernel is WineKernel {
+	return (
+		process.platform === "linux" && (kernel === "fuel" || kernel === "fusion")
+	)
 }
 
 // 旧版本的同名 yml 也可能对应 macOS 包，必须同时检查 Windows onedir 内容。
-export async function hasWindowsFuel(exe: string) {
+export async function hasWindowsKernel(exe: string) {
 	const internal = path.join(path.dirname(exe), "_internal")
 	try {
 		const dlls = await fs.promises.readdir(internal)
@@ -53,22 +56,26 @@ export async function hasWindowsFuel(exe: string) {
 	}
 }
 
-export async function installWineFuel(
+export async function installWineKernel(
+	kernel: WineKernel,
 	code: string,
 	extract: (dir: string) => void,
 ) {
-	const stage = await fs.promises.mkdtemp(path.join(code, ".fuel-stage-"))
-	const target = path.join(code, "fuel")
-	const candidate = path.join(stage, "fuel")
+	const prefix = "." + kernel + "-stage-"
+	const stage = await fs.promises.mkdtemp(path.join(code, prefix))
+	const target = path.join(code, kernel)
+	const candidate = path.join(stage, kernel)
 	const backup = path.join(
 		code,
-		".fuel-backup-" + path.basename(stage).slice(".fuel-stage-".length),
+		"." + kernel + "-backup-" + path.basename(stage).slice(prefix.length),
 	)
 	try {
 		extract(stage)
-		if (!(await hasWindowsFuel(path.join(candidate, "fuel.exe")))) {
-			throw new Error("Fuel 包不完整或不是 Windows x64 版，已保留原目录")
+		if (!(await hasWindowsKernel(path.join(candidate, kernel + ".exe")))) {
+			throw new Error(kernel + " 包不完整或不是 Windows x64 版，已保留原目录")
 		}
+		if (wineKernelRunning(kernel))
+			throw new Error(kernel + " 正在运行，请稍后更新")
 		const previous = fs.existsSync(target)
 		if (previous) await fs.promises.rename(target, backup)
 		try {
@@ -83,6 +90,25 @@ export async function installWineFuel(
 	}
 }
 
+export function checkWineRuntime() {
+	if (process.arch !== "x64")
+		throw new Error("此版本 Wine 适配仅支持 Linux x86_64")
+	for (const tool of ["wine", "winepath"]) {
+		if (
+			!["/usr/bin", ...(process.env.PATH ?? "").split(":")].some((dir) => {
+				if (!path.isAbsolute(dir)) return false
+				try {
+					fs.accessSync(path.join(dir, tool), fs.constants.X_OK)
+					return true
+				} catch {
+					return false
+				}
+			})
+		)
+			throw new Error("未找到 " + tool + "，请检查 Wine 安装")
+	}
+}
+
 export async function kernelCommand(
 	kernel: string,
 	exe: string,
@@ -90,8 +116,7 @@ export async function kernelCommand(
 	env: NodeJS.ProcessEnv,
 ) {
 	if (!usesWine(kernel)) return { command: exe, args, options: { env } }
-	if (process.arch !== "x64")
-		throw new Error("此版本 Wine 适配仅支持 Linux x86_64")
+	checkWineRuntime()
 	const wine = fs.existsSync("/usr/bin/wine") ? "/usr/bin/wine" : "wine"
 	const winepath = fs.existsSync("/usr/bin/winepath")
 		? "/usr/bin/winepath"
@@ -104,7 +129,7 @@ export async function kernelCommand(
 		"FUEL_TEMP_FILE_PATH",
 	].filter((key) => env[key] && path.isAbsolute(env[key]!))
 	const paths = keys.map((key) => env[key]!)
-	if (!paths.length) throw new Error("未提供 Fuel 数据路径")
+	if (!paths.length) throw new Error("未提供内核数据路径")
 	// 让配置文件内的 /home/... 路径也从 Wine 映射的 Unix 根目录解析。
 	const options = { env: { ...env }, cwd: "/" }
 	try {

@@ -17,11 +17,12 @@ import {
 import fs from "node:fs"
 import path from "node:path"
 import {
-	hasWindowsFuel,
+	hasWindowsKernel,
 	kernelCommand,
-	trackWineFuel,
+	trackWineKernel,
+	wineKernelRunning,
 	usesWine,
-} from "../utils/wine-fuel.js"
+} from "../utils/wine-kernel.js"
 import { updateKernal } from "@/main/core/runpy.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
 import { userStore } from "@/main/lib/userStore.js"
@@ -68,7 +69,7 @@ export class ProcessManage {
 			return usesWine(kernel) ? childProcess : undefined
 		}
 		if (usesWine(kernel))
-			childProcess.once("exit", trackWineFuel(childProcess.pid))
+			childProcess.once("exit", trackWineKernel(kernel, childProcess.pid))
 		this.processes.set(childProcess.pid, {
 			child: childProcess,
 			action,
@@ -139,20 +140,52 @@ export class ProcessManage {
 
 export const process_manager = new ProcessManage()
 
-// 日志窗口按日读取文件。Wine 启动失败时 Fuel 自身还没有机会写日志。
-async function fuelNotice(message: string) {
+// 日志窗口按日读取文件。Wine 启动失败时内核自身还没有机会写日志。
+async function kernelNotice(kernel: "fuel" | "fusion", message: string) {
 	try {
-		const dir = await store.getAllDataPath(["code", "data", "log"])
+		const dir = await store.getAllDataPath(
+			kernel === "fuel" ? ["code", "data", "log"] : ["real_trading", "logs"],
+		)
 		await fs.promises.mkdir(dir, { recursive: true })
 		const now = dayjs()
 		await fs.promises.appendFile(
-			path.join(dir, now.format("YYYY-MM-DD") + "_日志.log"),
+			path.join(
+				dir,
+				kernel === "fuel"
+					? now.format("YYYY-MM-DD") + "_日志.log"
+					: "fusion.log",
+			),
 			"[客户端 " + now.format("HH:mm:ss") + "] " + message + "\n",
 			"utf8",
 		)
 	} catch (error) {
-		logger.warn("[fuel] 写入启动提示失败 " + String(error))
+		logger.warn(`[${kernel}] 写入启动提示失败 ${String(error)}`)
 	}
+}
+
+// 同一内核的首次下载只执行一次，避免定时任务与手工启动同时替换目录。
+const pending = new Map<string, Promise<void>>()
+export async function ensureKernel(kernel: "fuel" | "fusion" | "scm") {
+	const binPath = await getKernalPath(kernel)
+	const installed = () =>
+		usesWine(kernel) ? hasWindowsKernel(binPath) : fs.existsSync(binPath)
+	if (await installed()) return binPath
+	let task = pending.get(binPath)
+	if (!task) {
+		task = (async () => {
+			if (usesWine(kernel))
+				await kernelNotice(kernel, "正在下载并验证 Windows x64 版 " + kernel)
+			const result = await updateKernal(kernel)
+			if (!(await installed())) {
+				const reason =
+					result && "error" in result ? result.error : "请检查下载日志"
+				throw new Error(kernel + " 内核不可用：" + reason)
+			}
+		})().finally(() => pending.delete(binPath))
+		pending.set(binPath, task)
+	}
+	await task
+	return binPath
 }
 
 export const execBin = async (
@@ -183,24 +216,8 @@ export const execBin = async (
 		// -- 根据指定的内核选择相应的执行文件路径
 		if (kernel === "rocket")
 			throw new Error("本地版未接入券商委托，不能启动 Rocket")
-		const binPath = await getKernalPath(kernel)
+		const binPath = await ensureKernel(kernel)
 		const wine = usesWine(kernel)
-		const installed = wine
-			? await hasWindowsFuel(binPath)
-			: fs.existsSync(binPath)
-		if (!installed) {
-			if (wine)
-				await fuelNotice("缺少 Windows x64 版 Fuel，正在下载并验证内核…")
-			const result = await updateKernal(kernel)
-			if (!(wine ? await hasWindowsFuel(binPath) : fs.existsSync(binPath))) {
-				throw new Error(
-					result && "error" in result
-						? result.error
-						: "未找到可用的内核文件，请检查下载日志",
-				)
-			}
-		}
-
 		const fuelRunning = await isKernalRunning("fuel")
 		const fusionRunning = await isKernalRunning("fusion")
 
@@ -265,13 +282,15 @@ export const execBin = async (
 			FUEL_ACCESS_TOKEN: accessToken ?? "",
 		}
 		const launch = await kernelCommand(kernel, binPath, args, env)
-		if (wine) logger.info("[fuel] Wine 启动 " + binPath)
+		if (wine) logger.info("[" + kernel + "] Wine 启动 " + binPath)
 		return await new Promise<unknown>((resolve, reject) => {
 			if (
 				wine &&
 				args[0] === "all_data" &&
 				process_manager.hasProcessWithAction(action)
 			)
+				return resolve(undefined)
+			if (wine && kernel === "fusion" && wineKernelRunning(kernel))
 				return resolve(undefined)
 			if (canStart && !canStart()) return resolve(undefined)
 			const pythonProcess = process_manager.spawnProcess(
@@ -296,7 +315,7 @@ export const execBin = async (
 		if (usesWine(kernel)) {
 			const message =
 				error instanceof Error ? error.message : "请查看客户端后台日志"
-			await fuelNotice("Fuel 执行失败：" + message.slice(0, 450))
+			await kernelNotice(kernel, kernel + " 执行失败：" + message.slice(0, 450))
 		}
 		throw error
 	}
@@ -343,7 +362,7 @@ function handlePythonProcess<T = any>(
 
 		// Wine 和动态加载器会把非致命提示写入 stderr，最终以退出码为准。
 		if (usesWine(kernel)) {
-			logger.warn("[fuel] Wine stderr: " + utf8Data)
+			logger.warn("[" + kernel + "] Wine stderr: " + utf8Data)
 			const lines = utf8Data
 				.split(/\r?\n/)
 				.filter(

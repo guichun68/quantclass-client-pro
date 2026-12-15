@@ -8,6 +8,8 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import { isLinux } from "@/renderer/constant"
+
 export function BigQmtAgreementContent() {
 	return (
 		<div className="space-y-4 text-sm leading-6">
@@ -18,12 +20,11 @@ export function BigQmtAgreementContent() {
 			</p>
 			<h3 className="font-semibold">券商特邀（Plan A）</h3>
 			<p>
-				仅适用于合作券商已受邀的主账户。请升级券商大 QMT
-				终端，选择安装目录并填写账户号。此模式不使用 miniQMT。
+				{isLinux
+					? "仅适用于合作券商已受邀的主账户。在 Linux 上只需填写账户号，无需选择 QMT 安装目录。"
+					: "仅适用于合作券商已受邀的主账户。请升级券商大 QMT 终端，选择安装目录并填写账户号。此模式不使用 miniQMT。"}
 			</p>
-			<p>
-				本地版只检查配置、更新数据并调度选股。券商委托尚未接入，不会下单。
-			</p>
+			<p>本地版只检查配置、更新数据并调度选股。券商委托尚未接入，不会下单。</p>
 		</div>
 	)
 }

@@ -89,6 +89,7 @@ export const RESEARCH_TAB_NAME = "research"
 
 // BASE_URL 已移至环境变量 VITE_BASE_URL，请直接使用 import.meta.env.VITE_BASE_URL
 
+export const isLinux = window.electron.process.platform === "linux"
 export const isWindows = window.electron.process.platform === "win32"
 export const isMac = window.electron.process.platform === "darwin"
 export const { ipcRenderer: _ipcRenderer } = window.electron

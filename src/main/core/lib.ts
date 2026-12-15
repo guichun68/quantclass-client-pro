@@ -10,7 +10,7 @@
 
 import fs from "node:fs/promises"
 import store from "../store/index.js"
-import { hasWindowsFuel, usesWine } from "../utils/wine-fuel.js"
+import { hasWindowsKernel, usesWine } from "../utils/wine-kernel.js"
 import { getKernalPath } from "../utils/common.js"
 import { PACKAGE_INFO } from "../vars.js"
 
@@ -22,7 +22,7 @@ export async function getKernelVersion(kernal = "fuel") {
 		)
 		if (!marker) return "暂无内核"
 		const exe = await getKernalPath(kernal)
-		if (usesWine(kernal) && !(await hasWindowsFuel(exe))) return "暂无内核"
+		if (usesWine(kernal) && !(await hasWindowsKernel(exe))) return "暂无内核"
 		if (!(await fs.stat(exe)).isFile()) return "暂无内核"
 		return marker.slice(0, -4)
 	} catch (error) {

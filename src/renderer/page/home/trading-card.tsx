@@ -19,7 +19,7 @@ import {
 } from "@/renderer/components/ui/dialog"
 import { ScrollArea } from "@/renderer/components/ui/scroll-area"
 import { AlertDialogProvider } from "@/renderer/context/alert-dialog"
-import { TRADING_SECTION_ROUTE } from "@/renderer/constant"
+import { TRADING_SECTION_ROUTE, isLinux } from "@/renderer/constant"
 import { usePermissionCheck } from "@/renderer/hooks"
 import { useScheduleTimes } from "@/renderer/hooks"
 import { useToggleAutoRealTrading } from "@/renderer/hooks/useToggleAutoRealTrading"
@@ -90,7 +90,7 @@ export function TradingCard() {
 		if (
 			!checkWithToast({
 				requireMember: true,
-				windowsOnly: true,
+				windowsOnly: !isLinux,
 			}).isValid
 		) {
 			return
@@ -234,7 +234,7 @@ export function TradingCard() {
 								：会实时检查并自动完成数据的处理与存储，尽量保证本地数据是最新的。
 							</p>
 						)}
-						{!isMinDataUpdating && (
+						{!isLinux && !isMinDataUpdating && (
 							<p>
 								<span className="font-bold">自动更新实时数据</span>
 								：会在交易时段内自动获取分钟级 K
