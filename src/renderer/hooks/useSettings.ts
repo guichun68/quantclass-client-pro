@@ -9,27 +9,22 @@
  */
 
 import type { SettingsType } from "@/renderer/types"
-import { useAtom, useSetAtom } from "jotai"
+import { useAtom } from "jotai"
 import { useCallback, useMemo } from "react"
 import { settingsAtom } from "../store/electron"
-import { libraryTypeAtom } from "../store/storage"
 
 export function useSettings() {
 	const [settings, setSettings] = useAtom(settingsAtom)
-	const setLibraryTypeAtom = useSetAtom(libraryTypeAtom)
 
 	const updateSettings = useCallback(
 		(newSettings: Partial<SettingsType>) => {
-			if (newSettings.libraryType) {
-				setLibraryTypeAtom(newSettings.libraryType)
-			}
-
 			setSettings((prev) => ({
 				...prev,
 				...newSettings,
+				libraryType: "pos",
 			}))
 		},
-		[setSettings, setLibraryTypeAtom],
+		[setSettings],
 	)
 
 	const dataLocation = settings.all_data_path || ""

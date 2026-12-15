@@ -10,6 +10,7 @@
 
 import { type IpcMainInvokeEvent, ipcMain } from "electron"
 import Store from "electron-store"
+import { prepareLibrary } from "@/main/migration/fusion-library.js"
 
 const store = new Store()
 
@@ -38,6 +39,16 @@ const deleteStoreIPC = () =>
 	})
 
 export const regStoreIPC = () => {
+	ipcMain.handle("prepare-fusion-library", (_, local) => prepareLibrary(local))
+	ipcMain.handle("save-fusion-library", (_, strategies, editor) => {
+		if (
+			!Array.isArray(strategies) ||
+			!Array.isArray(editor) ||
+			strategies.length !== editor.length
+		)
+			throw new Error("策略库数据不完整")
+		store.set({ "pos_mgmt.strategies": strategies, fusionEditorV1: editor })
+	})
 	setStoreIPC()
 	getStoreIPC()
 	deleteStoreIPC()

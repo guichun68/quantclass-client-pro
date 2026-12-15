@@ -83,33 +83,29 @@ export const processOffsetList = (offsetListStr: string): number[] => {
 // 	}
 // }
 
+// 保留内核新增的信号、因子及扩展配置，仅移除界面和交易时间字段。
 const genSelectStgInfo = (strategy: SelectStgType, includeInfo = true) => {
+	const config: Record<string, unknown> = { ...strategy }
+	for (const key of [
+		"type",
+		"strategy_type",
+		"isFold",
+		"buy_time",
+		"sell_time",
+		"update_time",
+		"calc_time",
+		"split_order_amount",
+	])
+		delete config[key]
+	if (!includeInfo) delete config.info
 	return {
-		name: strategy.name,
+		...config,
 		remark_name: strategy.remark_name ?? "",
-		cap_weight: strategy.cap_weight,
-		hold_period: strategy.hold_period,
-		offset_list: strategy.offset_list,
-		select_num: Number.parseInt(String(strategy.select_num)),
-		factor_list: strategy.factor_list,
-		filter_list: strategy.filter_list,
-		...(strategy.filter_list_post !== undefined
-			? { filter_list_post: strategy.filter_list_post }
-			: {}), // -- 后置过滤配置
-		...(strategy.cross_sections !== undefined
-			? { cross_sections: strategy.cross_sections }
-			: {}), // -- 截面因子配置
-		...(strategy.stock_timing !== undefined
-			? { stock_timing: strategy.stock_timing }
-			: {}),
-		...(strategy.stock_timing_list !== undefined
-			? { stock_timing_list: strategy.stock_timing_list }
-			: {}), // -- 个股择时配置
-		rebalance_time: strategy.rebalance_time,
+		select_num: Number(strategy.select_num),
 		timing: strategy.timing ?? null,
 		scalein_targets: strategy.scalein_targets ?? null,
 		override: strategy.override ?? null,
-		...(includeInfo ? { info: strategy.info ?? {} } : {}), // -- 根据参数决定是否包含info字段
+		...(includeInfo ? { info: strategy.info ?? {} } : {}),
 	}
 }
 
@@ -245,7 +241,7 @@ export const saveStrategyListFusion = async (
 			}
 		},
 	)
-	await setStoreValue("pos_mgmt.strategies", selectStrategyList)
+	await window.electronAPI.saveFusionLibrary(selectStrategyList, strategies)
 
 	const rebTimeConfig: Record<string, RebTimeConfig> = {}
 

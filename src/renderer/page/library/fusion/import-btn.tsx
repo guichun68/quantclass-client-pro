@@ -178,7 +178,8 @@ export default function ImportStrategyButton() {
 				case "select":
 					strategies = [
 						{
-							name: backtestName,
+							name: backtestName?.trim() || "选股策略集",
+							re_timing: data.reTiming,
 							strategy_list: jsonObj,
 							cap_weight: 0,
 						},
@@ -186,11 +187,35 @@ export default function ImportStrategyButton() {
 					break
 			}
 
+			if (
+				!Array.isArray(strategies) ||
+				!strategies.length ||
+				strategies.some(
+					(item) =>
+						Array.isArray(item.strategy_list) && !item.strategy_list.length,
+				)
+			) {
+				toast.error("配置文件中没有可用策略")
+				return
+			}
+			const names = new Set(fusion.map((s) => s.name))
+			for (const item of strategies) {
+				if (!item?.name?.trim()) {
+					toast.error("策略集名称不能为空")
+					return
+				}
+				const original = item.name
+				let i = 2
+				while (names.has(item.name)) item.name = original + " (" + i++ + ")"
+				names.add(item.name)
+			}
 			const processedStrategies = processStrategies(strategies)
 
 			addFusionStrategies(processedStrategies)
 
-			setStoreValue("pos_mgmt.backtest_name", backtestName)
+			if (!fusion.length)
+				await setStoreValue("pos_mgmt.backtest_name", backtestName)
+			toast.success("已添加策略集，初始组权重为 0%，请分配资金占比")
 			setImportOpen(false)
 		},
 		onError: () => {
@@ -437,7 +462,9 @@ export default function ImportStrategyButton() {
 						size="sm"
 						variant="outline"
 						className="h-8 lg:flex"
-						onClick={() => navigate(`${TRADING_SECTION_ROUTE}?tab=real_trading`)}
+						onClick={() =>
+							navigate(`${TRADING_SECTION_ROUTE}?tab=real_trading`)
+						}
 					>
 						<TvMinimalPlay className="size-4 mr-2" />
 						前往实盘

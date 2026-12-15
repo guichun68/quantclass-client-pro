@@ -32,7 +32,6 @@ import StrategyRun from "@/renderer/page/backtest"
 import Data from "@/renderer/page/data"
 import DataSectionPage from "@/renderer/page/data-section"
 import Home from "@/renderer/page/home"
-import StrategyLibrary from "@/renderer/page/library"
 import FusionStrategyLibrary from "@/renderer/page/library/fusion"
 import PositionInfo from "@/renderer/page/position"
 import RealtimeData from "@/renderer/page/realtime-data"
@@ -106,8 +105,8 @@ export const ROUTES = [
 	{
 		key: STRATEGY_LIBRARY_PAGE,
 		icon: LibraryIcon,
-		label: "策略库（选股）",
-		element: StrategyLibrary,
+		label: "策略库",
+		element: FusionStrategyLibrary,
 	},
 	{
 		key: FUSION_STRATEGY_LIBRARY_PAGE,

@@ -190,8 +190,6 @@ async function clearRealMarketDataHandler(): Promise<void> {
 	})
 }
 
-
-
 async function checkDBFileHandler(): Promise<void> {
 	ipcMain.handle("check-db-file", async () => {
 		const dbPath = await store.getAllDataPath(
@@ -340,6 +338,7 @@ async function importFusionHandler(): Promise<void> {
 			const realTradingPath = await store.getAllDataPath(["real_trading"], true)
 			let backtestName = ""
 			let jsonStr = ""
+			let reTiming: unknown = null
 			let importType: "fusion" | "pos" | "select" = "select" // 默认是fusion，兼容select和pos
 
 			// -- 检查 config.py 文件是否存在
@@ -357,6 +356,7 @@ async function importFusionHandler(): Promise<void> {
 					"pos_strategy",
 					"strategy_list",
 					"backtest_name",
+					"re_timing",
 				])
 				if (result.strategies) {
 					importType = "fusion"
@@ -367,6 +367,7 @@ async function importFusionHandler(): Promise<void> {
 				} else if (result.strategy_list) {
 					importType = "select"
 					jsonStr = JSON.stringify(result.strategy_list, null, 2)
+					reTiming = result.re_timing ?? null
 				} else {
 					logger.error("[importLibraryDirHandler] 解析 strategies 失败")
 					return { success: false, error: "解析 strategies 失败" }
@@ -436,6 +437,7 @@ async function importFusionHandler(): Promise<void> {
 			return {
 				success: true,
 				jsonStr,
+				reTiming,
 				backtestName,
 				importType,
 			}

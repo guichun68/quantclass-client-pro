@@ -152,7 +152,13 @@ function getStrategyTiming(strategy: any): {
 // 检查策略是否配置了 stock_timing_list
 function hasStockTimingListConfig(strategy: any): boolean {
 	const list = strategy?.stock_timing_list
-	return Array.isArray(list) && list.length > 0
+	return (
+		(Array.isArray(list) && list.length > 0) ||
+		Object.values(strategy?.stock_timing ?? {}).some(
+			(region: any) =>
+				Array.isArray(region?.timing_list) && region.timing_list.length > 0,
+		)
+	)
 }
 
 /**
@@ -696,92 +702,13 @@ async function generateSingleStrategyStatus(
 	return result.map((s) => ({ ...s, capWeight }))
 }
 
-/**
- * 生成策略状态列表（二维数组）
- * 根据 libraryType 选择对应的状态列表函数
- */
 export async function getStrategyStatusList(
 	date: string,
 ): Promise<StrategyStatus[][]> {
 	try {
-		const libraryType = (await store.getValue(
-			"settings.libraryType",
-			"pos",
-		)) as string
-
-		if (libraryType === "pos") {
-			return await getStrategyStatusListForPos(date)
-		}
-
-		return await getStrategyStatusListForSelect(date)
+		return await getStrategyStatusListForPos(date)
 	} catch (error) {
 		logger.error(`[strategy-status] 生成策略状态列表失败: ${error}`)
-		return []
-	}
-}
-
-// 选股模式状态列表函数
-async function getStrategyStatusListForSelect(
-	date: string,
-): Promise<StrategyStatus[][]> {
-	try {
-		const strategyList = (await store.getValue(
-			"select_stock.strategy_list",
-			[],
-		)) as any[]
-
-		if (strategyList.length === 0) {
-			logger.warn("[strategy-status] strategy_list 为空")
-			return []
-		}
-
-		// 读取 real_market_25.json 获取每个策略的买入/卖出时间
-		const result: StrategyStatus[][] = await Promise.all(
-			strategyList.map(async (strategy: any, index: number) => {
-				const strategyKey = `strategy_${index}`
-				const strategyConfig = rStore.get(strategyKey) as any
-
-				const strategyName = strategyConfig?.name ?? ""
-
-				const sellTimeStr = strategyConfig?.sell?.[1] ?? ""
-				const buyTimeStr = strategyConfig?.buy?.[1] ?? ""
-
-				const { latestTime, hasTimingOrOverride } = getStrategyTiming(strategy)
-
-				// rebalance_time 为 "close-open" 或不存在时，为隔日换仓，其他值则为当日换仓
-				const rebalanceTime = strategy.rebalance_time
-				const isOvernightRebalance =
-					!rebalanceTime || rebalanceTime === "close-open"
-
-				const capWeight = strategy.cap_weight ?? 1
-				const hasStockTimingList = hasStockTimingListConfig(strategy)
-
-				logger.info(
-					`[strategy-status] 策略 ${index}(${strategyName}): 卖出时间=${sellTimeStr}, 买入时间=${buyTimeStr}, timing时间=${latestTime}, hasTimingOrOverride=${hasTimingOrOverride}, rebalance_time=${rebalanceTime}, isOvernightRebalance=${isOvernightRebalance}, cap_weight=${capWeight}, hasStockTimingList=${hasStockTimingList}`,
-				)
-
-				return await generateSingleStrategyStatus(
-					strategyName,
-					latestTime,
-					hasTimingOrOverride,
-					sellTimeStr,
-					buyTimeStr,
-					date,
-					isOvernightRebalance,
-					false,
-					capWeight,
-					hasStockTimingList,
-				)
-			}),
-		)
-
-		logger.info(
-			`[strategy-status] 生成了 ${strategyList.length} 个策略的状态列表`,
-		)
-
-		return result
-	} catch (error) {
-		logger.error(`[strategy-status] 生成select策略状态列表失败: ${error}`)
 		return []
 	}
 }
@@ -921,7 +848,8 @@ async function getStrategyStatusListForPos(
 					const { latestTime, hasTimingOrOverride } =
 						getStrategyTiming(subStrategy)
 
-					const capWeight = subStrategy.cap_weight ?? 1
+					const capWeight =
+						(strategy.cap_weight ?? 1) * (subStrategy.cap_weight ?? 1)
 					const hasStockTimingList = hasStockTimingListConfig(subStrategy)
 
 					posStrategies.push({

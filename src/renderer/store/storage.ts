@@ -104,12 +104,7 @@ export const rebTimeConfigAtom = atomWithStorage<Record<string, RebTimeConfig>>(
 	{ getOnInit: true },
 )
 
-export const libraryTypeAtom = atomWithStorage<string>(
-	"libraryType",
-	"pos",
-	undefined,
-	{ getOnInit: true },
-)
+export const libraryTypeAtom = atom((): string => "pos")
 
 export const accountKeyAtom = atomWithStorage<{
 	apiKey: string

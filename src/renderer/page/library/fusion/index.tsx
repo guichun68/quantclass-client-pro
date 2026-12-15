@@ -37,7 +37,15 @@ import type {
 } from "@/renderer/types/strategy"
 import { getFusionTopRealMarketStrategyName } from "@/shared/lib/real-market-strategy-name"
 import { NumberInput } from "@heroui/number-input"
-import { Plus, Trash2 } from "lucide-react"
+import { useToggleAutoRealTrading } from "@/renderer/hooks/useToggleAutoRealTrading"
+import {
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+	DialogFooter,
+} from "@/renderer/components/ui/dialog"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { RatioIntro } from "../../FAQ/ratioIntro"
@@ -77,8 +85,7 @@ const StrategyTable = ({
 	if (data) {
 		const allCapWeight = data.reduce((sum, subStrategy) => {
 			// 修复：只有当 cap_weight 为 undefined 或 null 时才设置默认值，0 是有效值
-			subStrategy.cap_weight = subStrategy.cap_weight ?? 1
-			return sum + subStrategy.cap_weight
+			return sum + (subStrategy.cap_weight ?? 1)
 		}, 0)
 		tempCapWeight = Math.round(allCapWeight * 100)
 	}
@@ -114,7 +121,7 @@ const StrategyTable = ({
 }
 
 const FusionStrategyLibrary = () => {
-	// const { isAutoRocket } = useToggleAutoRealTrading()
+	const { isAutoRocket } = useToggleAutoRealTrading()
 	const { fusion, updateFusion, removeFusionStrategy } = useFusionManager()
 	// 在组件顶层定义一个状态对象，存储每个 strategyGroup 的 isFold 状态
 	const [isFoldState, setIsFoldState] = useState<{ [key: number]: boolean }>(
@@ -128,6 +135,58 @@ const FusionStrategyLibrary = () => {
 		[key: number]: boolean
 	}>({})
 
+	const [editing, setEditing] = useState<{
+		index: number
+		name: string
+		selected: number[]
+		splitName: string
+	} | null>(null)
+	const saveGroup = () => {
+		if (!editing || isAutoRocket) return
+		const group = fusion[editing.index]
+		if (group?.type !== "group") return
+		const name = editing.name.trim(),
+			second = editing.splitName.trim()
+		const taken = (n: string) =>
+			fusion.some((row, i) => i !== editing.index && row.name === n)
+		if (!name || taken(name))
+			return void toast.error("请填写不重复的策略集名称")
+		const updated = [...fusion]
+		const selected = editing.selected
+		if (!selected.length) updated[editing.index] = { ...group, name }
+		else {
+			if (!second || second === name || taken(second))
+				return void toast.error("请填写不重复的新组名称")
+			if (group.re_timing)
+				return void toast.error(
+					"含资金曲线再择时的策略集不能直接拆分，请分别导入",
+				)
+			if (selected.length === group.strategy_list.length)
+				return void toast.error("原组至少保留一条策略")
+			const split = (picked: boolean, title: string) => {
+				const list = group.strategy_list.filter(
+					(_, i) => selected.includes(i) === picked,
+				)
+				const sum = list.reduce((a, b) => a + (b.cap_weight ?? 0), 0)
+				return {
+					...group,
+					name: title,
+					cap_weight: (group.cap_weight ?? 0) * sum,
+					strategy_list: list.map((item) => ({
+						...item,
+						cap_weight: sum
+							? (item.cap_weight ?? 0) / sum
+							: list.length === 1
+								? 1
+								: 0,
+					})),
+				}
+			}
+			updated.splice(editing.index, 1, split(false, name), split(true, second))
+		}
+		updateFusion(updated)
+		setEditing(null)
+	}
 	const [factorListDialogState, setFactorListDialogState] = useState<{
 		open: boolean
 		factorList?: Array<[string, boolean, any, string | number | null]>
@@ -176,7 +235,7 @@ const FusionStrategyLibrary = () => {
 								<NumberInput
 									value={Number((strategyGroup.cap_weight * 100).toFixed(2))}
 									size="sm"
-									// disabled={isAutoRocket}
+									disabled={isAutoRocket}
 									aria-label={`输入${strategyGroup.name}资金占比`}
 									classNames={{
 										inputWrapper: [
@@ -206,7 +265,7 @@ const FusionStrategyLibrary = () => {
 											(sum, group) => sum + (group.cap_weight ?? 0),
 											0,
 										)
-										if (totalCapWeight > 1) {
+										if (totalCapWeight > 1.0000001) {
 											toast.error("资金占比总和不能超过 100%")
 											return
 										}
@@ -234,6 +293,25 @@ const FusionStrategyLibrary = () => {
 						/>
 					</div>
 					<div className="flex items-center gap-2">
+						{strategyGroup.type === "group" && (
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-7"
+								disabled={isAutoRocket}
+								title="改名或拆分策略集"
+								onClick={() =>
+									setEditing({
+										index: strategyIndex,
+										name: strategyGroup.name,
+										selected: [],
+										splitName: "",
+									})
+								}
+							>
+								<Pencil size={16} />
+							</Button>
+						)}
 						{strategyGroup.type === "pos" && (
 							<>
 								<PosStrategyEditDialog
@@ -260,6 +338,7 @@ const FusionStrategyLibrary = () => {
 						>
 							<PopoverTrigger asChild>
 								<Button
+									disabled={isAutoRocket}
 									className="rounded-full size-6"
 									size="icon"
 									variant="ghost"
@@ -331,6 +410,79 @@ const FusionStrategyLibrary = () => {
 	return (
 		<div className="w-full h-full space-y-4 py-4">
 			<ImportStrategyButton />
+			<Dialog
+				open={!!editing}
+				onOpenChange={(open) => {
+					if (!open) setEditing(null)
+				}}
+			>
+				<DialogContent className="max-h-[85vh] overflow-auto">
+					<DialogHeader>
+						<DialogTitle>编辑策略集</DialogTitle>
+					</DialogHeader>
+					{editing && fusion[editing.index]?.type === "group" && (
+						<>
+							<label className="grid gap-2">
+								策略集名称
+								<input
+									className="rounded-md border p-2 bg-background"
+									value={editing.name}
+									onChange={(e) =>
+										setEditing({ ...editing, name: e.target.value })
+									}
+								/>
+							</label>
+							{(fusion[editing.index] as StgGroupType).strategy_list.length >
+								1 && (
+								<>
+									<p className="text-sm text-muted-foreground">
+										可勾选部分策略拆到新组。拆分保留各策略的实际资金占比，组名变化会改变默认标识。
+									</p>
+									{(fusion[editing.index] as StgGroupType).strategy_list.map(
+										(s, i) => (
+											<label key={i} className="flex items-center gap-2">
+												<input
+													type="checkbox"
+													checked={editing.selected.includes(i)}
+													onChange={(e) =>
+														setEditing({
+															...editing,
+															selected: e.target.checked
+																? [...editing.selected, i]
+																: editing.selected.filter((j) => j !== i),
+														})
+													}
+												/>
+												{s.name}
+											</label>
+										),
+									)}
+									{editing.selected.length > 0 && (
+										<label className="grid gap-2">
+											新组名称
+											<input
+												className="rounded-md border p-2 bg-background"
+												value={editing.splitName}
+												onChange={(e) =>
+													setEditing({ ...editing, splitName: e.target.value })
+												}
+											/>
+										</label>
+									)}
+								</>
+							)}
+							<DialogFooter>
+								<Button variant="outline" onClick={() => setEditing(null)}>
+									取消
+								</Button>
+								<Button disabled={isAutoRocket} onClick={saveGroup}>
+									保存
+								</Button>
+							</DialogFooter>
+						</>
+					)}
+				</DialogContent>
+			</Dialog>
 			{fusion.map((strategyGroup, strategyIndex) => {
 				// 使用 isFoldState 来获取和更新每个 strategyGroup 的 isFold 状态
 				const isFold = isFoldState[strategyIndex]

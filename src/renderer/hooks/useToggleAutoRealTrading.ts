@@ -8,6 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import { useStore } from "@/renderer/context/store-context"
 import { isLinux } from "@/renderer/constant"
 import {
 	isAutoRocketAtom,
@@ -15,18 +16,14 @@ import {
 	minDataModeAtom,
 	isUpdatingAtom,
 } from "@/renderer/store"
-import {
-	fusionAtom,
-	libraryTypeAtom,
-	selectStgListAtom,
-} from "@/renderer/store/storage"
+import { fusionAtom } from "@/renderer/store/storage"
 import type {
 	PosStrategyType,
 	SelectStgType,
 	StgGroupType,
 } from "@/renderer/types/strategy"
 import { useAtom, useAtomValue } from "jotai"
-import { useCallback, useMemo } from "react"
+import { useCallback } from "react"
 import { toast } from "sonner"
 
 export const useToggleAutoRealTrading = () => {
@@ -34,15 +31,9 @@ export const useToggleAutoRealTrading = () => {
 	const [, setMinutes] = useAtom(isMinDataUpdatingAtom)
 	const mode = useAtomValue(minDataModeAtom) // -- 获取实时数据是否自动更新
 	const [isAutoRocket, setIsAutoRocket] = useAtom(isAutoRocketAtom) // -- 获取是否自动实盘
-	const selectStgList = useAtomValue(selectStgListAtom) // -- 获取选择的策略
-	const libraryType = useAtomValue(libraryTypeAtom)
-	const fusion = useAtomValue(fusionAtom)
-
+	const strategies = useAtomValue(fusionAtom)
+	const { syncFusion } = useStore()
 	const { setAutoTrading, getStoreValue } = window.electronAPI
-
-	const strategies = useMemo(() => {
-		return libraryType === "pos" ? fusion : selectStgList
-	}, [libraryType, selectStgList, fusion])
 
 	/**
 	 * @description 启动自动实盘
@@ -61,13 +52,15 @@ export const useToggleAutoRealTrading = () => {
 				if (
 					!strategies.some(
 						(item: SelectStgType | StgGroupType | PosStrategyType) =>
-							(item.cap_weight ?? 1) > 0,
+							(item.cap_weight ?? 1) > 0 &&
+							(item.type !== "group" ||
+								item.strategy_list.some((s) => (s.cap_weight ?? 1) > 0)),
 					)
 				) {
 					showToast &&
 						toast.warning(
 							strategies.length > 0
-								? "所有策略权重为 0，请先分配权重"
+								? "请为至少一组及其组内策略分配正权重"
 								: "请先导入策略，再分配权重",
 						)
 					return
@@ -92,6 +85,7 @@ export const useToggleAutoRealTrading = () => {
 			}
 
 			try {
+				if (enable) await syncFusion()
 				if (!(await setAutoTrading(enable, mode))) {
 					if (showToast) toast.error("启动请求已取消，请重新启动调度")
 					return false
@@ -121,7 +115,15 @@ export const useToggleAutoRealTrading = () => {
 			}
 			return true
 		},
-		[mode, strategies, isAutoRocket, setHistory, setMinutes, setIsAutoRocket],
+		[
+			mode,
+			syncFusion,
+			strategies,
+			isAutoRocket,
+			setHistory,
+			setMinutes,
+			setIsAutoRocket,
+		],
 	)
 
 	return {

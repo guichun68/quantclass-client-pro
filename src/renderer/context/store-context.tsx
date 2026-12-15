@@ -18,7 +18,6 @@ import {
 } from "@/renderer/store/storage"
 import type {
 	PosStrategyType,
-	RebTimeConfig,
 	SelectStgType,
 	StgGroupType,
 } from "@/renderer/types/strategy"
@@ -100,7 +99,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 	)
 
 	// 仅跟踪当前启用库对应的列表，避免无关列表变化也触发 effect
-	const relevantList = libraryType === "pos" ? fusion : selectStgList
+	const relevantList = fusion
 
 	// Fusion 相关方法
 	const resetFusion = useCallback(() => {
@@ -160,26 +159,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 		// 设置防抖定时器
 		saveTimeoutRef.current = setTimeout(async () => {
 			const saveData = async () => {
-				let selectStgDict: Record<string, any> = {}
-				let newRebTimeConfig: Record<string, RebTimeConfig> = {}
-
-				switch (libraryType) {
-					case "pos": {
-						const result = await saveStrategyListFusion(fusion, rebTimeConfig)
-						selectStgDict = result.strategyDict
-						newRebTimeConfig = result.rebTimeConfig
-						break
-					}
-					case "select": {
-						const result = await saveStrategyList(selectStgList, rebTimeConfig)
-						selectStgDict = result.strategyDict
-						newRebTimeConfig = result.rebTimeConfig
-						break
-					}
-					default:
-						break
-				}
-
+				const { strategyDict: selectStgDict, rebTimeConfig: newRebTimeConfig } =
+					await saveStrategyListFusion(fusion, rebTimeConfig)
 				setSelectStgDict(selectStgDict)
 				setRebTimeConfig(newRebTimeConfig)
 

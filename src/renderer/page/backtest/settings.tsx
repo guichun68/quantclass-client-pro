@@ -19,26 +19,22 @@ import {
 	DialogTitle,
 } from "@/renderer/components/ui/dialog"
 import { Input } from "@/renderer/components/ui/input"
-import {
-	POS_MGMT_STRATEGY_CONFIG,
-	SELECT_STOCK_STRATEGY_CONFIG,
-} from "@/renderer/constant"
+import { POS_MGMT_STRATEGY_CONFIG } from "@/renderer/constant"
 import { SettingsGearIcon } from "@/renderer/icons/SettingsGearIcon"
 import {
 	backtestConfigAtom,
-	libraryTypeAtom,
 	realMarketConfigSchemaAtom,
 } from "@/renderer/store/storage"
 import dayjs from "dayjs"
 import { useDebounceFn, useMount } from "etc-hooks"
-import { useAtom, useAtomValue } from "jotai"
+import { useAtom } from "jotai"
 import {
 	BadgeJapaneseYen,
 	ClockArrowDown,
 	ClockArrowUp,
 	ListFilterPlus,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
 export function BacktestSettings() {
@@ -48,13 +44,7 @@ export function BacktestSettings() {
 	const startDate = backtestConfig.start_date
 	const endDate = backtestConfig.end_date
 	const [editSettings, setEditSettings] = useState(false)
-	const libraryType = useAtomValue(libraryTypeAtom)
-	// 新增一个变量configKey，根据libraryType的变化自动切换是选股还是仓位管理
-	const configKey = useMemo(() => {
-		return libraryType === "pos"
-			? POS_MGMT_STRATEGY_CONFIG
-			: SELECT_STOCK_STRATEGY_CONFIG
-	}, [libraryType])
+	const configKey = POS_MGMT_STRATEGY_CONFIG
 
 	const debouncedSetEstimatedFund = useDebounceFn(
 		(value: number) => {

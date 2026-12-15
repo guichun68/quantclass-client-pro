@@ -8,6 +8,11 @@ export const supportsSelection =
 	process.platform === "win32" ||
 	(process.platform === "linux" && process.arch === "x64")
 
+function hasWeight(row: any): boolean {
+	if (!row || !(Number(row.cap_weight ?? 1) > 0)) return false
+	return !Array.isArray(row.strategy_list) || row.strategy_list.some(hasWeight)
+}
+
 export function checkPlanAConfig(requireStrategies = false, checkFiles = true) {
 	if (!supportsSelection)
 		throw new Error("策略调度支持 Windows 和 Linux x86_64")
@@ -46,20 +51,12 @@ export function checkPlanAConfig(requireStrategies = false, checkFiles = true) {
 				throw new Error("缺少内核文件 " + path.basename(file))
 		}
 	if (requireStrategies) {
-		const strategies =
-			(config.settings?.libraryType ?? "pos") === "pos"
-				? config.pos_mgmt?.strategies
-				: config.select_stock?.strategy_list
+		const strategies = config.pos_mgmt?.strategies
 		if (
 			!Array.isArray(strategies) ||
-			!strategies.some((item) => item && Number(item.cap_weight ?? 1) > 0)
+			!strategies.some(hasWeight)
 		)
 			throw new Error("请先保存至少一个权重大于零的策略")
 	}
-	return JSON.stringify([
-		market.account_id,
-		root,
-		data,
-		config.settings?.libraryType ?? "pos",
-	])
+	return JSON.stringify([market.account_id, root, data, "pos"])
 }

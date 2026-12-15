@@ -10,7 +10,6 @@
 
 import {
 	POS_MGMT_STRATEGY_CONFIG,
-	SELECT_STOCK_STRATEGY_CONFIG,
 	isWindows,
 	isLinux,
 } from "@/renderer/constant"
@@ -32,7 +31,6 @@ import {
 	accountKeyAtom,
 	backtestConfigAtom,
 	isAutoLoginAtom,
-	libraryTypeAtom,
 	reTimingAtom,
 	realMarketConfigSchemaAtom,
 } from "@/renderer/store/storage"
@@ -44,7 +42,7 @@ import { toast } from "sonner"
 import { useAppVersions } from "./useAppVersion"
 import { useFusionManager } from "./useFusionManager"
 import { useSettings } from "./useSettings"
-import { useStrategyManager } from "./useStrategyManager"
+
 import { useUserInfoSync } from "./useUserInfoSync"
 const {
 	fetchFullscreenState,
@@ -78,7 +76,7 @@ export const useLifeCycle = () => {
 
 	// -- 自定义 Hooks
 	useUserInfoSync() // -- 同步用户信息，一分钟轮询一次
-	const { syncSelectStgList } = useStrategyManager()
+
 	const { syncFusion } = useFusionManager()
 
 	const { startMinDataSchedule } = useMinDataSchedule()
@@ -87,7 +85,6 @@ export const useLifeCycle = () => {
 
 	// -- Setters
 	const setters = {
-		setLibraryType: useSetAtom(libraryTypeAtom),
 		// setExtraWorkStatus: useSetAtom(extraWorkStatusAtom),
 		setMacAddress: useSetAtom(macAddressAtom),
 		setLoading: useSetAtom(loadingAnimeAtom),
@@ -156,10 +153,10 @@ export const useLifeCycle = () => {
 	 * -- 初始化账户信息
 	 */
 	const initAccountInfo = async () => {
-		const [apiKey, uuid, libraryType, macAddress] = await Promise.all([
+		const [apiKey, uuid, macAddress] = await Promise.all([
 			getStoreValue("settings.api_key", ""),
 			getStoreValue("settings.hid", ""),
-			getStoreValue("settings.libraryType", "pos"),
+
 			getMacAddress(),
 		])
 
@@ -179,20 +176,14 @@ export const useLifeCycle = () => {
 			uuid: uuid as string,
 		})
 
-		setters.setLibraryType(libraryType === "pos" ? "pos" : "select") // -- 设置策略库类型
-
-		return { apiKey, uuid, libraryType, macAddress }
+		return { apiKey, uuid, macAddress }
 	}
 
 	/**
 	 * -- 初始化回测配置
 	 */
-	const initBacktestConfig = async (libraryType: string) => {
-		const configKey =
-			libraryType === "pos"
-				? POS_MGMT_STRATEGY_CONFIG
-				: SELECT_STOCK_STRATEGY_CONFIG
-
+	const initBacktestConfig = async () => {
+		const configKey = POS_MGMT_STRATEGY_CONFIG
 		const [initialCash, startDate, endDate, backtestName, reTiming] =
 			await Promise.all([
 				getStoreValue(`${configKey}.initial_cash`, 100000),
@@ -258,13 +249,13 @@ export const useLifeCycle = () => {
 	// -- 生命周期钩子
 	useMount(async () => {
 		// versionCheck.start()
-		const [_, { apiKey, uuid, libraryType }] = await Promise.all([
+		const [_, { apiKey, uuid }] = await Promise.all([
 			initScheduleTask(),
 			initAccountInfo(),
 		])
 
 		// -- 初始化回测配置
-		await initBacktestConfig(libraryType)
+		await initBacktestConfig()
 
 		// -- 初始化监听器
 		unsubscribe.current = window.electronAPI.onSelectionPaused((reason) => {
@@ -282,10 +273,7 @@ export const useLifeCycle = () => {
 
 		// -- 清理实时市场数据，这个虽然useMarket的过程中会清理，但是这里是为了保险起见，初始化时再清理一次
 		// await cleanMarketData()
-		const syncActiveStrategyLibrary =
-			libraryType === "pos" ? syncFusion : syncSelectStgList
-
-		await syncActiveStrategyLibrary()
+		await syncFusion()
 		const state = await window.electronAPI.scheduleSnapshot()
 		setSelection(state.selection)
 		setHistory(state.history)

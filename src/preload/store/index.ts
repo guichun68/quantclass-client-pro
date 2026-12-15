@@ -11,6 +11,10 @@
 import { ipcRenderer } from "electron"
 
 export const storeIPC = {
+	prepareFusionLibrary: (local: Record<string, unknown>) =>
+		ipcRenderer.invoke("prepare-fusion-library", local),
+	saveFusionLibrary: (strategies: unknown[], editor: unknown[]) =>
+		ipcRenderer.invoke("save-fusion-library", strategies, editor),
 	// 基本存储操作
 	setStoreValue: (key: string, value: any) =>
 		ipcRenderer.invoke("set-store", key, value),
