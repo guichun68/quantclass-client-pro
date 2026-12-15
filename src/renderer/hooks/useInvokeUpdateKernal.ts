@@ -32,12 +32,13 @@ export const useInvokeUpdateKernal = () => {
 
 		try {
 			const res = await updateKernal(kernal, targetVersion)
-			if (res.success) {
+			if (res?.success) {
 				toast.success(`${kernal} 内核更新成功`, { id: toastId })
+				return true
 			} else {
 				toast.warning(`${kernal} 内核更新异常`, {
 					id: toastId,
-					description: res.error,
+					description: res?.error ?? "内核正在更新",
 				})
 			}
 		} catch (error) {
@@ -45,6 +46,6 @@ export const useInvokeUpdateKernal = () => {
 		} finally {
 			await refetchLocalVersions() // -- 更新后重新请求本地版本
 		}
-		return true
+		return false
 	}
 }

@@ -1,0 +1,30 @@
+{
+	"fuel": [
+		{
+			"version": "fuel_bin_261111",
+			"label": "stable",
+			"release": "2026-11-11",
+			"sha256": "1ec6249014e4d4fd5739f1d7d74c46d3cbc0337675ae022026862916314947f4"
+		},
+		{
+			"version": "fuel_bin_260916",
+			"label": "stable",
+			"release": "2026-09-16",
+			"sha256": "86b18da0c85aff200b0f323327bd6d2c4e17d3f0e339b82e3816177712efafdd"
+		}
+	],
+	"fusion": [
+		{
+			"version": "fusion_bin_3.1.0f",
+			"label": "beta",
+			"release": "2026-12-09",
+			"sha256": "55da3792dd3f8ca03b7a3f39a160cf1480a44f638b2244479eb60c972b64de9a"
+		},
+		{
+			"version": "fusion_bin_3.1.0b",
+			"label": "beta",
+			"release": "2026-10-29",
+			"sha256": "9bc7dc7f1946148d28aadfba90c1f1597edf907c2dca424df32ddfda8149d68a"
+		}
+	]
+}

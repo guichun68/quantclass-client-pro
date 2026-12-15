@@ -8,17 +8,14 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
+import pins, { catalog, installPinned, managed } from "./pinned.js"
 import { execFile } from "node:child_process"
 import fs from "node:fs"
 import { writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { promisify } from "node:util"
-import {
-	installWineKernel,
-	usesWine,
-	wineKernelRunning,
-} from "../utils/wine-kernel.js"
+import { usesWine, wineKernelRunning } from "../utils/wine-kernel.js"
 import { getKernelVersion } from "@/main/core/lib.js"
 import windowManager from "@/main/lib/WindowManager.js"
 import { tokenStore } from "@/main/lib/tokenStore.js"
@@ -114,12 +111,12 @@ export async function checkRemoteVersions(now = true): Promise<AppVersions> {
 			remoteVersions = await fetchRemoteVersions()
 		} catch (error) {
 			logger.error(`[app] 获取远程版本失败: ${error}`)
-			return remoteVersions
+			return catalog(remoteVersions)
 		}
 	}
 	store.setValue("lastUpdateCheck.app", current.toISOString())
 
-	return remoteVersions
+	return catalog(remoteVersions)
 }
 
 /**
@@ -162,37 +159,28 @@ export async function downloadKernal(
 		const versionFileName = path.join(codeFolder, `${version}.yml`)
 		const kernalZipPath = path.join(codeFolder, fileName)
 
-		// -- 检查下载次数限制
-		const canDownload = await checkDownloadLimit(kernal, 16)
-		if (!canDownload) {
-			logger.warn(`[${kernal}] 内核今日下载次数已达上限`)
-			mainWindow?.webContents.send("report-msg", {
-				code: 400,
-				message: "今日内核下载次数已达上限，请联系助教再试",
-			})
-			return {
-				success: false,
-				error: "今日内核下载次数已达上限，请联系助教再试",
-			}
-		}
-
-		// -- 开始下载
-		const res = await fetch(downloadUrl)
-		if (!res.ok) {
-			logger.error(`[${kernal}] 获取内核失败: ${res.status}`)
-			throw new Error(`获取 ${kernal} 内核失败: ${res.status}`)
-		}
-
-		const buffer = Buffer.from(await res.arrayBuffer())
-
-		if (usesWine(kernal)) {
-			if (wineKernelRunning(kernal))
-				throw new Error(kernal + " 正在运行，请稍后更新")
-			const backup = await installWineKernel(kernal, codeFolder, (dir) =>
+		const offline = path.join(codeFolder, "imports", version + ".zip")
+		const local = managed(kernal) && fs.existsSync(offline)
+		if (!local && !(await checkDownloadLimit(kernal, 16)))
+			throw new Error("今日内核下载次数已达上限")
+		const buffer = local
+			? await fs.promises.readFile(offline)
+			: await fetch(downloadUrl).then(async (res) => {
+					if (!res.ok)
+						throw new Error(
+							"下载失败 HTTP " + res.status + "，可将离线包放入 " + offline,
+						)
+					return Buffer.from(await res.arrayBuffer())
+				})
+		if (managed(kernal)) {
+			if (wineKernelRunning(kernal)) throw new Error("内核正在运行")
+			const backup = await installPinned(codeFolder, kernal, version, (dir) =>
 				new AdmZip(buffer).extractAllTo(dir, true),
 			)
-			if (backup) logger.info(`[${kernal}] 原内核目录已备份到 ${backup}`)
-		} else {
+			logger.info("已安装 " + version + "，备份位置 " + backup)
+			return { success: true, data: { version } }
+		}
+		{
 			await writeFile(kernalZipPath, buffer)
 			await fs.promises.rm(kernalFolderPath, { recursive: true, force: true })
 			if (platform.isMacOS) {
@@ -248,7 +236,10 @@ export async function downloadKernal(
 		return { success: true, data: { version, downloadUrl } }
 	} catch (error) {
 		logger.error(`[${kernal}] 更新/下载内核失败: ${error}`)
-		return { success: false, error: "更新/下载内核失败" }
+		return {
+			success: false,
+			error: error instanceof Error ? error.message : "更新/下载内核失败",
+		}
 	} finally {
 		await removeLockFile(lockFileName)
 	}
@@ -263,6 +254,19 @@ export async function updateKernal(
 	const remoteVersions = await checkRemoteVersions(!targetVersion)
 	const localVersion = await getKernelVersion(kernal)
 
+	if (managed(kernal)) {
+		const version = targetVersion || pins[kernal][0].version
+		const entry = remoteVersions[kernal]?.find((v) => v.version === version)
+		if (!entry) throw new Error("未找到指定内核版本")
+		if (localVersion === version) return { success: true, data: version }
+		if (
+			!targetVersion &&
+			localVersion !== "暂无内核" &&
+			!pins[kernal].some((v) => v.version === localVersion)
+		)
+			throw new Error("检测到清单外版本，请手动选择版本")
+		return downloadKernal(kernal, version, entry.download)
+	}
 	let downloadVersion = ""
 
 	// -- 非Windows系统，跳过更新

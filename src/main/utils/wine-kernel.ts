@@ -56,40 +56,6 @@ export async function hasWindowsKernel(exe: string) {
 	}
 }
 
-export async function installWineKernel(
-	kernel: WineKernel,
-	code: string,
-	extract: (dir: string) => void,
-) {
-	const prefix = "." + kernel + "-stage-"
-	const stage = await fs.promises.mkdtemp(path.join(code, prefix))
-	const target = path.join(code, kernel)
-	const candidate = path.join(stage, kernel)
-	const backup = path.join(
-		code,
-		"." + kernel + "-backup-" + path.basename(stage).slice(prefix.length),
-	)
-	try {
-		extract(stage)
-		if (!(await hasWindowsKernel(path.join(candidate, kernel + ".exe")))) {
-			throw new Error(kernel + " 包不完整或不是 Windows x64 版，已保留原目录")
-		}
-		if (wineKernelRunning(kernel))
-			throw new Error(kernel + " 正在运行，请稍后更新")
-		const previous = fs.existsSync(target)
-		if (previous) await fs.promises.rename(target, backup)
-		try {
-			await fs.promises.rename(candidate, target)
-		} catch (error) {
-			if (previous) await fs.promises.rename(backup, target)
-			throw error
-		}
-		return previous ? backup : undefined
-	} finally {
-		await fs.promises.rm(stage, { recursive: true, force: true })
-	}
-}
-
 export function checkWineRuntime() {
 	if (process.arch !== "x64")
 		throw new Error("此版本 Wine 适配仅支持 Linux x86_64")

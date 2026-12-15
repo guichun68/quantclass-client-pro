@@ -169,7 +169,7 @@ export default function SettingsPage() {
 
 				// -- 更新内核
 				for (const kernal of ["fuel", "fusion"]) {
-					await invokeUpdateKernal(kernal as KernalType)
+					if (!(await invokeUpdateKernal(kernal as KernalType))) return
 				}
 				await refetchLocalVersions()
 				toast.success("内核更新完成", {
