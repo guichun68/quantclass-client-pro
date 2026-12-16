@@ -18,6 +18,7 @@ import { useHandleTimeTask } from "@/renderer/hooks/useHandleTimeTask"
 import { useMinDataSchedule } from "@/renderer/hooks/useMinDataSchedule"
 import { onPowerStatus, unPowerStatusListener } from "@/renderer/ipc/Listener"
 import { mainAccount } from "@/renderer/utils/trading-mode"
+import { boardFields } from "@/shared/lib/selection-boards"
 import { useRef } from "react"
 
 import {
@@ -131,9 +132,7 @@ export const useLifeCycle = () => {
 					typeof realMarketConfig.date_start === "string"
 						? new Date(realMarketConfig.date_start as string)
 						: new Date(new Date().setFullYear(new Date().getFullYear() - 3)),
-				filter_kcb: realMarketConfig.filter_kcb ? "1" : "0",
-				filter_cyb: realMarketConfig?.filter_cyb ? "1" : "0",
-				filter_bj: realMarketConfig?.filter_bj ? "1" : "0",
+				...boardFields(realMarketConfig),
 				qmt_path: active.qmt_path ?? "",
 				account_id: active.account_id ?? "",
 				qmt_port: realMarketConfig?.qmt_port ?? "58610",

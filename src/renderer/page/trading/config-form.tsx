@@ -34,7 +34,6 @@ import {
 import { TabsContent } from "@/renderer/components/ui/tabs"
 // import { ScrollArea } from "@/renderer/components/ui/scroll-area"
 import { usePermissionCheck, useToggleAutoRealTrading } from "@/renderer/hooks"
-import { useRealMarketConfig } from "@/renderer/hooks/useRealMarketConfig"
 import {
 	mainAccount,
 	updateMain,
@@ -47,6 +46,7 @@ import {
 import { userAtom } from "@/renderer/store/user"
 import { getBrokerNameByAccountId } from "@/renderer/utils/broker"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { boardFields } from "@/shared/lib/selection-boards"
 import dayjs from "dayjs"
 import { useDebounceFn } from "etc-hooks"
 import { realConfigEditModalAtom } from "@/renderer/store"
@@ -147,8 +147,6 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 	const [realMarketConfig, setRealMarketConfig] = useAtom(
 		realMarketConfigSchemaAtom,
 	)
-
-	const { setPerformanceMode } = useRealMarketConfig()
 
 	const { isAutoRocket, handleToggleAutoRocket } = useToggleAutoRealTrading()
 	const [busy, setBusy] = useState(false)
@@ -349,14 +347,13 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 					: existing.date_start,
 			}
 
-			setPerformanceMode(values.performance_mode)
 			await setStoreValue("real_market_config", formattedValues)
 			setRealMarketConfig((prev) => ({
 				...prev,
 				...values,
 			}))
 
-			toast.success("实盘配置保存成功")
+			toast.success("运行配置已保存，板块过滤将在下次选股时生效")
 			return true
 		} catch (error) {
 			toast.error("实盘配置保存失败")
@@ -427,6 +424,18 @@ export function TradingConfigForm({ onGoToQmt }: TradingConfigFormProps) {
 							? (config.qmt_path ?? "")
 							: "",
 				}
+				const filters = boardFields(config ?? {})
+				const active = config?.qmt_mode === "planA" ? planA : planX
+				if (getBrokerNameByAccountId(active.account_id ?? "") === "中金") {
+					filters.filter_bj = "1"
+				}
+				form.reset({
+					...defaultValues,
+					...filters,
+					date_start: config?.date_start
+						? dayjs(config.date_start).toDate()
+						: defaultValues.date_start,
+				})
 				setDrafts({ planA, planX })
 				qmtForm.reset(config?.qmt_mode === "planA" ? planA : planX)
 				setReady(true)

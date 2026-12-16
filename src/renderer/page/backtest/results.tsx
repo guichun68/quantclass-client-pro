@@ -36,9 +36,10 @@ import BuyBlacklistAddBtn from "../trading/buy-blacklist/add-btn"
 
 interface ResultTableProps {
 	mode: "backtest" | "real"
+	selectionEndTime?: string
 }
 
-export function RunResultTable({ mode }: ResultTableProps) {
+export function RunResultTable({ mode, selectionEndTime }: ResultTableProps) {
 	const is_backtest = mode === "backtest"
 	const { data, loading, refresh } = is_backtest
 		? useBacktestResult()
@@ -51,10 +52,10 @@ export function RunResultTable({ mode }: ResultTableProps) {
 	useEffect(() => {
 		if (mode === "backtest") {
 			execTime.startTime !== "--:--:--" && refresh()
-		} else {
+		} else if (csvFileName !== "策略实盘状态") {
 			refresh()
 		}
-	}, [refresh, setCsvFileName, mode, execTime.startTime])
+	}, [refresh, mode, execTime.startTime, csvFileName, selectionEndTime])
 
 	useEffect(() => {
 		setCsvFileName(mode === "backtest" ? "最新选股结果" : "策略实盘状态")
@@ -373,7 +374,7 @@ function ToolBar({ mode }: { mode: "backtest" | "real" }) {
 	const [pending, setPending] = useState(false)
 	const [csvFileName, setCsvFileName] = useAtom(csvFileNameAtom)
 	const testTime = useAtomValue(backtestExecTimeAtom)
-	const { refresh, resetData } =
+	const { resetData } =
 		mode === "backtest" ? useBacktestResult() : useRealResult()
 
 	return (
@@ -390,9 +391,6 @@ function ToolBar({ mode }: { mode: "backtest" | "real" }) {
 						resetData()
 						return
 					}
-					setTimeout(() => {
-						refresh()
-					}, 100)
 				}}
 			>
 				{mode === "real" ? (

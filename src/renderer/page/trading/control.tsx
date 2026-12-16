@@ -19,7 +19,11 @@ import { Badge } from "@/renderer/components/ui/badge"
 import { Button } from "@/renderer/components/ui/button"
 import { useToggleAutoRealTrading } from "@/renderer/hooks"
 import { csvFileNameAtom, realConfigEditModalAtom } from "@/renderer/store"
-import { backtestConfigAtom } from "@/renderer/store/storage"
+import { excludedBoards } from "@/shared/lib/selection-boards"
+import {
+	backtestConfigAtom,
+	realMarketConfigSchemaAtom,
+} from "@/renderer/store/storage"
 import { useQuery } from "@tanstack/react-query"
 import { useAtomValue, useSetAtom } from "jotai"
 import { ChevronDown, Settings } from "lucide-react"
@@ -29,6 +33,7 @@ import { RunResultTable } from "../backtest/results"
 export default function TradingControl() {
 	const { loadAquaTradingInfo } = window.electronAPI
 	const backtestConfig = useAtomValue(backtestConfigAtom)
+	const currentBoards = excludedBoards(useAtomValue(realMarketConfigSchemaAtom))
 
 	const setRealConfigEditModal = useSetAtom(realConfigEditModalAtom)
 
@@ -115,11 +120,25 @@ export default function TradingControl() {
 					<span className="text-muted-foreground">
 						券商未接入 · 仅更新数据和计算选股结果，不提交委托
 					</span>
+					{csvFileName === "最新选股结果" && (
+						<span className="text-muted-foreground">
+							当前过滤板块：{currentBoards}
+							{data?.lastBoards && data.lastBoards !== currentBoards && (
+								<span
+									className="ml-2 text-amber-700 dark:text-amber-400"
+									role="alert"
+								>
+									上次选股过滤板块：{data.lastBoards}
+									。请等待重新选股后再核对结果。
+								</span>
+							)}
+						</span>
+					)}
 				</div>
 				<hr className="my-2" />
 				<RealResultProvider>
 					<div className="space-y-2 xl:space-y-3">
-						<RunResultTable mode="real" />
+						<RunResultTable mode="real" selectionEndTime={data?.endTime} />
 						{csvFileName !== "策略实盘状态" ? (
 							<div className="text-muted-foreground flex items-center gap-2 pt-1 mb-2 text-sm">
 								查看最新选股结果。预计股数和资金分配，以回测初始资金

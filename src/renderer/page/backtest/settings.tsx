@@ -25,6 +25,7 @@ import {
 	backtestConfigAtom,
 	realMarketConfigSchemaAtom,
 } from "@/renderer/store/storage"
+import { boards, excludedBoards } from "@/shared/lib/selection-boards"
 import dayjs from "dayjs"
 import { useDebounceFn, useMount } from "etc-hooks"
 import { useAtom } from "jotai"
@@ -168,14 +169,7 @@ export function BacktestSettings() {
 					<span className="underline mx-0.5">
 						{endDate ? dayjs(endDate).format("YYYY-MM-DD") : "今天"}
 					</span>
-					，选股：
-					<span className="underline mx-0.5">
-						{realMarketConfig.filter_kcb === "1" ? "过滤" : "不过滤"}科创板
-					</span>
-					且
-					<span className="underline mx-0.5">
-						{realMarketConfig.filter_cyb === "1" ? "过滤" : "不过滤"}创业板
-					</span>
+					，过滤板块：{excludedBoards(realMarketConfig)}
 				</div>
 				<Button
 					variant="outline"
@@ -297,71 +291,33 @@ export function BacktestSettings() {
 						</div>
 						<div>
 							<div className="flex gap-2">
-								<div className="flex items-center gap-1">
-									<Checkbox
-										checked={realMarketConfig.filter_kcb === "1"}
-										onCheckedChange={(checked) => {
-											const formattedValues = {
-												...realMarketConfig,
-												filter_kcb: checked,
-												filter_cyb: realMarketConfig.filter_cyb === "1",
-												filter_bj: realMarketConfig.filter_bj === "1",
-											}
-											setStoreValue("real_market_config", formattedValues)
-											setRealMarketConfig({
-												...realMarketConfig,
-												filter_kcb: checked ? "1" : "0",
-											})
-
-											toast.success(checked ? "过滤科创板" : "不过滤科创板")
-										}}
-									/>
-									<span className="text-sm">过滤科创板</span>
-								</div>
-								<div className="flex items-center gap-1">
-									<Checkbox
-										checked={realMarketConfig.filter_cyb === "1"}
-										onCheckedChange={(checked) => {
-											const formattedValues = {
-												...realMarketConfig,
-												filter_kcb: realMarketConfig.filter_kcb === "1",
-												filter_cyb: checked,
-												filter_bj: realMarketConfig.filter_bj === "1",
-											}
-											setStoreValue("real_market_config", formattedValues)
-											setRealMarketConfig({
-												...realMarketConfig,
-												filter_cyb: checked ? "1" : "0",
-											})
-											toast.success(checked ? "过滤创业板" : "不过滤创业板")
-										}}
-									/>
-									<span className="text-sm">过滤创业板</span>
-								</div>
-								<div className="flex items-center gap-1">
-									<Checkbox
-										checked={realMarketConfig.filter_bj === "1"}
-										onCheckedChange={(checked) => {
-											const formattedValues = {
-												...realMarketConfig,
-												filter_kcb: realMarketConfig.filter_kcb === "1",
-												filter_cyb: realMarketConfig.filter_cyb === "1",
-												filter_bj: checked,
-											}
-											setStoreValue("real_market_config", formattedValues)
-											setRealMarketConfig({
-												...realMarketConfig,
-												filter_bj: checked ? "1" : "0",
-											})
-											toast.success(checked ? "过滤北交所" : "不过滤北交所")
-										}}
-									/>
-									<span className="text-sm">过滤北交所</span>
-								</div>
+								{boards.map(([key, name]) => (
+									<label className="flex items-center gap-1" key={key}>
+										<Checkbox
+											checked={realMarketConfig[key] === "1"}
+											onCheckedChange={async (checked) => {
+												if (checked === "indeterminate") return
+												try {
+													await setStoreValue(
+														`real_market_config.${key}`,
+														checked,
+													)
+													setRealMarketConfig((prev) => ({
+														...prev,
+														[key]: checked ? "1" : "0",
+													}))
+													toast.success(`${checked ? "过滤" : "不过滤"}${name}`)
+												} catch {
+													toast.error("板块过滤保存失败")
+												}
+											}}
+										/>
+										<span className="text-sm">过滤{name}</span>
+									</label>
+								))}
 							</div>
-
 							<span className="text-xs text-muted-foreground">
-								控制最后的选股结果，是否会包含创业板和科创板的股票
+								与实盘共用此设置，修改后立即保存，下次选股生效。策略内的过滤条件仍然有效。
 							</span>
 						</div>
 					</div>

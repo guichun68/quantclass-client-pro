@@ -28,6 +28,9 @@ import { loadTradingDaysFromPeriodOffsetCsv } from "@/main/utils/common.js"
 import { isKernalRunning } from "@/main/utils/tools.js"
 import logger from "@/main/utils/wiston.js"
 import { getLocalDateYYYYMMDD } from "@/shared/lib/trading-day.js"
+import { readFile } from "node:fs/promises"
+import store from "@/main/store/index.js"
+import { lastExcludedBoards } from "@/shared/lib/selection-boards.js"
 import { ipcMain } from "electron"
 
 type MinDataDataTypeFilter = "stock" | "etf" | "all"
@@ -198,10 +201,22 @@ async function handleFuelStatus() {
 
 async function handleLoadAquaTradingInfo() {
 	ipcMain.handle("load-aqua-trading-info", async () => {
-		return await getJsonDataFromFile(
+		const info = await getJsonDataFromFile<Record<string, unknown>>(
 			["real_trading", "data", "trading_info.json"],
 			"获取交易信息失败",
+			{},
 		)
+		const path = await store.getAllDataPath(
+			["real_trading", "data", "timestamp", "flag.json"],
+			false,
+		)
+		try {
+			const flag = JSON.parse(await readFile(path, "utf8"))
+			return { ...info, lastBoards: lastExcludedBoards(flag?.config) }
+		} catch {
+			// 首次选股、重新计算期间或旧内核可能没有可读的选股快照。
+			return info
+		}
 	})
 }
 
