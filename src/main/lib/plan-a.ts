@@ -28,6 +28,11 @@ export function checkPlanAConfig(requireStrategies = false, checkFiles = true) {
 		market.account_id.trim() === "0"
 	)
 		throw new Error("请填写主账户的资金账号")
+	if (
+		requireStrategies &&
+		!["filter_kcb", "filter_cyb", "filter_bj"].every((key) => key in market)
+	)
+		throw new Error("请先在运行配置中保存板块过滤设置")
 	const root = linux ? "" : market.qmt_path
 	if (!linux) {
 		if (
@@ -52,10 +57,7 @@ export function checkPlanAConfig(requireStrategies = false, checkFiles = true) {
 		}
 	if (requireStrategies) {
 		const strategies = config.pos_mgmt?.strategies
-		if (
-			!Array.isArray(strategies) ||
-			!strategies.some(hasWeight)
-		)
+		if (!Array.isArray(strategies) || !strategies.some(hasWeight))
 			throw new Error("请先保存至少一个权重大于零的策略")
 	}
 	return JSON.stringify([market.account_id, root, data, "pos"])

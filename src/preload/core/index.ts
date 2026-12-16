@@ -11,6 +11,12 @@
 import type { IRes } from "@/main/server/types/index.js"
 import { ipcRenderer } from "electron"
 
+type ScheduleState = {
+	selection: boolean
+	history: boolean
+	minutes: boolean
+}
+
 export const coreIPC = {
 	reportError: (cb: (res: IRes) => void) =>
 		ipcRenderer.on("report-msg", (_event, res: IRes) => cb(res)),
@@ -23,11 +29,17 @@ export const coreIPC = {
 		ipcRenderer.send("sync-network-status", isOnline)
 	},
 	scheduleSnapshot: () =>
-		ipcRenderer.invoke("schedule-snapshot") as Promise<{
-			selection: boolean
-			history: boolean
-			minutes: boolean
-		}>,
+		ipcRenderer.invoke("schedule-snapshot") as Promise<ScheduleState>,
+	onScheduleChanged: (cb: (state: ScheduleState) => void) => {
+		const listener = (
+			_event: Electron.IpcRendererEvent,
+			state: ScheduleState,
+		) => cb(state)
+		ipcRenderer.on("schedule-changed", listener)
+		return () => {
+			ipcRenderer.removeListener("schedule-changed", listener)
+		}
+	},
 	onSelectionPaused: (cb: (reason: string) => void) => {
 		const listener = (_event: Electron.IpcRendererEvent, reason: string) =>
 			cb(reason)

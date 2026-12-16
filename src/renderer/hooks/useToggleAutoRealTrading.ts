@@ -10,27 +10,20 @@
 
 import { useStore } from "@/renderer/context/store-context"
 import { isLinux } from "@/renderer/constant"
-import {
-	isAutoRocketAtom,
-	isMinDataUpdatingAtom,
-	minDataModeAtom,
-	isUpdatingAtom,
-} from "@/renderer/store"
+import { isAutoRocketAtom, minDataModeAtom } from "@/renderer/store"
 import { fusionAtom } from "@/renderer/store/storage"
 import type {
 	PosStrategyType,
 	SelectStgType,
 	StgGroupType,
 } from "@/renderer/types/strategy"
-import { useAtom, useAtomValue } from "jotai"
+import { useAtomValue } from "jotai"
 import { useCallback } from "react"
 import { toast } from "sonner"
 
 export const useToggleAutoRealTrading = () => {
-	const [, setHistory] = useAtom(isUpdatingAtom) // -- 获取历史数据是否自动更新
-	const [, setMinutes] = useAtom(isMinDataUpdatingAtom)
 	const mode = useAtomValue(minDataModeAtom) // -- 获取实时数据是否自动更新
-	const [isAutoRocket, setIsAutoRocket] = useAtom(isAutoRocketAtom) // -- 获取是否自动实盘
+	const isAutoRocket = useAtomValue(isAutoRocketAtom) // -- 获取是否自动实盘
 	const strategies = useAtomValue(fusionAtom)
 	const { syncFusion } = useStore()
 	const { setAutoTrading, getStoreValue } = window.electronAPI
@@ -90,11 +83,6 @@ export const useToggleAutoRealTrading = () => {
 					if (showToast) toast.error("启动请求已取消，请重新启动调度")
 					return false
 				}
-				setIsAutoRocket(enable)
-				if (enable) {
-					setHistory(true)
-					if (!isLinux) setMinutes(true)
-				}
 				if (showToast && enable !== isAutoRocket) {
 					toast.success(
 						enable
@@ -115,15 +103,7 @@ export const useToggleAutoRealTrading = () => {
 			}
 			return true
 		},
-		[
-			mode,
-			syncFusion,
-			strategies,
-			isAutoRocket,
-			setHistory,
-			setMinutes,
-			setIsAutoRocket,
-		],
+		[mode, syncFusion, strategies, isAutoRocket],
 	)
 
 	return {

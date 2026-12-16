@@ -12,6 +12,7 @@ import { heartbeat } from "@/main/server/heartbeat.js"
 import { DB } from "@/main/server/middleware/db.js"
 import { platform } from "@electron-toolkit/utils"
 import { Hono } from "hono"
+import { getConnInfo } from "@hono/node-server/conninfo"
 import { logger as honoLogger } from "hono/logger"
 import { prettyJSON } from "hono/pretty-json"
 import { reportError } from "./controllers/error.js"
@@ -52,7 +53,20 @@ server.post("/auto-update", setAutoUpdateStatus)
 
 // 自动实盘开关；开启时会同步确保订阅数据自动更新已开启
 server.get("/auto-trading", getAutoTradingStatus)
-server.post("/auto-trading", setAutoTradingStatus)
+server.post("/auto-trading", async (c) => {
+	const { address } = getConnInfo(c).remote
+	if (
+		!address ||
+		!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address) ||
+		c.req.header("Origin")
+	) {
+		return c.json(
+			{ code: 403, message: "请从客户端所在主机的本地脚本调用策略调度" },
+			403,
+		)
+	}
+	return setAutoTradingStatus(c)
+})
 
 server.post("/toast", reportToast)
 

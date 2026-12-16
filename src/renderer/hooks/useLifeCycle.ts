@@ -19,7 +19,7 @@ import { useMinDataSchedule } from "@/renderer/hooks/useMinDataSchedule"
 import { onPowerStatus, unPowerStatusListener } from "@/renderer/ipc/Listener"
 import { mainAccount } from "@/renderer/utils/trading-mode"
 import { boardFields } from "@/shared/lib/selection-boards"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 
 import {
 	isAutoRocketAtom,
@@ -69,7 +69,24 @@ export const useLifeCycle = () => {
 	const [isUpdating, setHistory] = useAtom(isUpdatingAtom)
 	const setSelection = useSetAtom(isAutoRocketAtom)
 	const setMinutes = useSetAtom(isMinDataUpdatingAtom)
-	const unsubscribe = useRef<(() => void) | undefined>(undefined)
+	const latestState = useRef<Awaited<
+		ReturnType<typeof window.electronAPI.scheduleSnapshot>
+	> | null>(null)
+	useEffect(() => {
+		const off = window.electronAPI.onScheduleChanged((state) => {
+			latestState.current = state
+			setHistory(state.history)
+			setSelection(state.selection)
+			setMinutes(state.minutes)
+		})
+		const offPause = window.electronAPI.onSelectionPaused((reason) => {
+			if (reason !== "已暂停策略调度") toast.info(reason)
+		})
+		return () => {
+			off()
+			offPause()
+		}
+	}, [setHistory, setSelection, setMinutes])
 	const isAutoLogin = useAtomValue(isAutoLoginAtom)
 	useAtom(versionsEffectAtom) // -- 监听版本更新
 	useAppVersions() // -- 检查远程版本
@@ -97,7 +114,7 @@ export const useLifeCycle = () => {
 	}
 
 	// -- 用于保存休眠前的更新状态
-	let isUpdatingBeforeSuspend: boolean | null = null
+	const isUpdatingBeforeSuspend = useRef(false)
 	// useMarketDataManager() // -- 使用实时市场数据管理的自定义 Hook
 	/**
 	 * -- 初始化定时任务
@@ -211,11 +228,12 @@ export const useLifeCycle = () => {
 	 */
 	const handlePowerStatusChange = (status: string) => {
 		if (status === "suspend") {
-			isUpdatingBeforeSuspend = isUpdating
+			isUpdatingBeforeSuspend.current =
+				latestState.current?.history ?? isUpdating
 			handleTimeTask(true)
 		}
 		if (status === "resume") {
-			handleTimeTask(!isUpdatingBeforeSuspend)
+			if (isUpdatingBeforeSuspend.current) handleTimeTask(false)
 		}
 	}
 
@@ -257,10 +275,6 @@ export const useLifeCycle = () => {
 		await initBacktestConfig()
 
 		// -- 初始化监听器
-		unsubscribe.current = window.electronAPI.onSelectionPaused((reason) => {
-			setSelection(false)
-			if (reason !== "已暂停策略调度") toast.info(reason)
-		})
 		onPowerStatus(handlePowerStatusChange)
 		subscribeScheduleStatus(
 			(_event, status) => status === "done" && refetchLocalVersions(),
@@ -273,7 +287,14 @@ export const useLifeCycle = () => {
 		// -- 清理实时市场数据，这个虽然useMarket的过程中会清理，但是这里是为了保险起见，初始化时再清理一次
 		// await cleanMarketData()
 		await syncFusion()
-		const state = await window.electronAPI.scheduleSnapshot()
+		const before = latestState.current
+		const snapshot = await window.electronAPI.scheduleSnapshot()
+		// 启动查询期间可能收到定时脚本切换后的新状态。
+		const state =
+			latestState.current !== before && latestState.current
+				? latestState.current
+				: snapshot
+		latestState.current = state
 		setSelection(state.selection)
 		setHistory(state.history)
 		setMinutes(state.minutes)
@@ -291,7 +312,6 @@ export const useLifeCycle = () => {
 
 	// -- 清理
 	useUnmount(async () => {
-		unsubscribe.current?.()
 		unSubscribeSendScheduleStatusListener()
 		removeReportErrorListener()
 		unPowerStatusListener()

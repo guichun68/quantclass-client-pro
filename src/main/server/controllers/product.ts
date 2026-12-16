@@ -158,23 +158,18 @@ export function getAutoUpdateStatus(c: Context<Env>) {
 export async function setAutoUpdateStatus(c: Context<Env>) {
 	const body = await getOptionalJson<AutoUpdateBody>(c)
 	if (!body) {
-		return c.json(
-			{ code: 400, message: "请求体必须包含 enabled 布尔值" },
-			400,
-		)
+		return c.json({ code: 400, message: "请求体必须包含 enabled 布尔值" }, 400)
 	}
 
 	const enabled = body.enabled ?? body.isOn
 	if (typeof enabled !== "boolean") {
-		return c.json(
-			{ code: 400, message: "enabled 必须是布尔值" },
-			400,
-		)
+		return c.json({ code: 400, message: "enabled 必须是布尔值" }, 400)
 	}
 
 	try {
-		await setAutoUpdate(enabled)
-		if (systemState.isSetAutoUpdate !== enabled) {
+		logger.info(`[api] /auto-update enabled=${enabled}`)
+		const updated = await setAutoUpdate(enabled)
+		if (!updated || systemState.isSetAutoUpdate !== enabled) {
 			return c.json({ code: 503, message: "自动更新调度器启动失败" }, 503)
 		}
 		return c.json({
@@ -188,12 +183,21 @@ export async function setAutoUpdateStatus(c: Context<Env>) {
 	}
 }
 
+function tradingStatus() {
+	return {
+		enabled: systemState.isSetAutoTrading,
+		selectionEnabled: systemState.isSetAutoTrading,
+		autoUpdateEnabled: systemState.isSetAutoUpdate,
+		brokerOrdersEnabled: false,
+	}
+}
+
 /** GET /auto-trading */
 export function getAutoTradingStatus(c: Context<Env>) {
 	return c.json({
 		code: 200,
 		message: "success",
-		data: { enabled: false, selectionEnabled: systemState.isSetAutoTrading },
+		data: tradingStatus(),
 	})
 }
 
@@ -201,36 +205,36 @@ export function getAutoTradingStatus(c: Context<Env>) {
 export async function setAutoTradingStatus(c: Context<Env>) {
 	const body = await getOptionalJson<AutoUpdateBody>(c)
 	if (!body) {
-		return c.json(
-			{ code: 400, message: "请求体必须包含 enabled 布尔值" },
-			400,
-		)
+		return c.json({ code: 400, message: "请求体必须包含 enabled 布尔值" }, 400)
 	}
 
 	const enabled = body.enabled ?? body.isOn
 	if (typeof enabled !== "boolean") {
-		return c.json(
-			{ code: 400, message: "enabled 必须是布尔值" },
-			400,
-		)
+		return c.json({ code: 400, message: "enabled 必须是布尔值" }, 400)
 	}
 
 	try {
-		if (enabled) return c.json({code: 409, message: "本地版不支持券商委托，请在客户端开启策略调度"}, 409)
+		logger.info(`[api] /auto-trading enabled=${enabled}`)
 		const updated = await setAutoTrading(enabled)
 		if (!updated || systemState.isSetAutoTrading !== enabled) {
-			return c.json({ code: 503, message: "自动实盘调度器启动失败" }, 503)
+			return c.json({ code: 503, message: "策略调度切换未完成" }, 503)
 		}
 		return c.json({
 			code: 200,
-			message: "已暂停策略调度",
-			data: {
-				enabled: systemState.isSetAutoTrading,
-				autoUpdateEnabled: systemState.isSetAutoUpdate,
-			},
+			message: enabled
+				? "策略调度已开启，仅更新数据和选股，不提交委托"
+				: "已暂停策略调度",
+			data: tradingStatus(),
 		})
 	} catch (error) {
 		logger.error(`设置自动实盘失败: ${error}`)
-		return c.json({ code: 500, message: "设置自动实盘失败" }, 500)
+		return c.json(
+			{
+				code: 409,
+				message: "策略调度未切换，请检查登录、会员、Plan A 配置和内核日志",
+				data: tradingStatus(),
+			},
+			409,
+		)
 	}
 }

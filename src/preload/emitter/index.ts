@@ -8,15 +8,18 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import type { LoopStatus } from "@/renderer/types/index.js"
 import { type IpcRendererEvent, ipcRenderer } from "electron"
 
+type LoopStatus =
+	| "init"
+	| "start"
+	| "outline"
+	| "fuel_start"
+	| "fusion_start"
+	| "done"
+	| "error"
+
 export const emitterIPC = {
-	sendUpdateStatus: (callback: any) =>
-		ipcRenderer.on("send-update-status", callback),
-	removeSendUpdateStatusListener: () => {
-		ipcRenderer.removeAllListeners("send-update-status")
-	},
 	// onNetworkStatusChange: (callback: any) =>
 	// 	ipcRenderer.on("network-status", callback),
 	subscribeScheduleStatus: (

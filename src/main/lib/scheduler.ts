@@ -99,10 +99,9 @@ function getCurrent15m(): string {
 	return `${hour}:${minuteStr}`
 }
 
-/**
- * 启动定时任务
- */
-const setupScheduler = async (): Promise<schedule.Job> => {
+// 初始化可能等待网络，其间收到停止或新的启动请求时，丢弃旧请求。
+let historyRequest = 0
+const setupScheduler = async (requestId: number) => {
 	// -- 重置已存在的调度任务
 	cancelScheduler()
 
@@ -110,6 +109,7 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 	try {
 		mw?.webContents.send("send-schedule-status", "init")
 		await initializeSystem()
+		if (requestId !== historyRequest) return
 	} catch (error) {
 		mw?.webContents.send("send-schedule-status", "error")
 		throw error
@@ -183,7 +183,7 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 			} else if (!isScheduleDataModule) {
 				logger.info("[fuel] 非定时更新数据时间，跳过本轮数据更新")
 			} else {
-				await wakeUpFuel(mw)
+				if (requestId === historyRequest) await wakeUpFuel(mw, requestId)
 			}
 		}
 
@@ -217,15 +217,21 @@ const setupScheduler = async (): Promise<schedule.Job> => {
 		logger.info(">>>>>>>>>>>>>>>> scheduler done <<<<<<<<<<<<<<<<")
 	})
 
-	return systemState.job
+	if (!systemState.job) throw new Error("创建数据定时任务失败")
 }
 
 // -- 处理自动更新逻辑
-async function wakeUpFuel(mw) {
+async function wakeUpFuel(mw, requestId: number) {
 	try {
 		logger.info("[fuel] 自动更新所有数据...")
 		mw?.webContents.send("send-schedule-status", "fuel_start")
-		await execBin(["all_data"], "自动更新所有数据")
+		await execBin(
+			["all_data"],
+			"自动更新所有数据",
+			"fuel",
+			undefined,
+			() => requestId === historyRequest && systemState.isSetAutoUpdate,
+		)
 	} catch (error) {
 		logger.info(`[scheduler] runtime error(${error})`)
 	} finally {
@@ -254,33 +260,32 @@ async function wakeUpFusion(userAccount: UserAccount, mw, request: number) {
  * 切换定时任务状态，前端启动或者停止定时任务的函数
  * @param {Boolean} isOn - 是否启用定时任务
  */
-const setAutoUpdate = async (isOn: boolean): Promise<void> => {
-	systemState.isSetAutoUpdate = isOn
-	logger.info(`[fuel] 自动更新数据: ${systemState.isSetAutoUpdate}`)
-
-	// -- 如果关闭自动更新，取消定时任务
-	if (!isOn) {
-		pauseSelection("历史数据更新已暂停")
-		cancelScheduler()
-		return
+const setAutoUpdate = async (isOn: boolean): Promise<boolean> => {
+	if (isOn && systemState.isSetAutoUpdate && systemState.job) {
+		publishSchedule()
+		return true
 	}
-
-	// -- 启动定时任务
+	const request = ++historyRequest
 	try {
-		// -- 启动新的任务
-		await setupScheduler() // -- 调用 schedule 主进程
+		if (!isOn) {
+			systemState.isSetAutoUpdate = false
+			cancelScheduler()
+			pauseSelection("历史数据更新已暂停")
+		} else {
+			await setupScheduler(request)
+			if (request !== historyRequest) return false
+			systemState.isSetAutoUpdate = true
+		}
+		logger.info(`[fuel] 自动更新数据: ${systemState.isSetAutoUpdate}`)
+		return true
 	} catch (error) {
-		// -- schedule 启动失败
+		if (request !== historyRequest) return false
 		systemState.isSetAutoUpdate = false
 		pauseSelection("历史数据更新失败，已暂停策略调度")
-		const mainWindow = windowManager.getWindow()
-		mainWindow?.webContents.send(
-			"send-update-status",
-			systemState.isSetAutoUpdate,
-		)
-		logger.error(
-			`[fuel] 设置自动更新失败: ${systemState.isSetAutoUpdate}, 错误(${error})`,
-		)
+		logger.error(`[fuel] 设置自动更新失败: ${error}`)
+		return false
+	} finally {
+		publishSchedule()
 	}
 }
 
@@ -295,13 +300,24 @@ export function scheduleSnapshot() {
 	}
 }
 
+// HTTP、界面和调度器内部停机共用同一个状态通知。
+function publishSchedule() {
+	const win = windowManager.getWindow()
+	if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+		win.webContents.send("schedule-changed", scheduleSnapshot())
+	}
+}
+
 function pauseSelection(reason: string) {
 	tradingRequest++
 	activeConfig = ""
 	if (!systemState.isSetAutoTrading) return
 	systemState.isSetAutoTrading = false
 	logger.info("[scheduler] " + reason)
-	windowManager.getWindow()?.webContents.send("selection-paused", reason)
+	publishSchedule()
+	const win = windowManager.getWindow()
+	if (win && !win.isDestroyed())
+		win.webContents.send("selection-paused", reason)
 }
 
 function selectionCurrent(request: number) {
@@ -342,8 +358,9 @@ const setAutoTrading = async (
 		if (config !== checkPlanAConfig(true))
 			throw new Error("下载期间配置已变化，请重新启动")
 	}
-	if (!systemState.isSetAutoUpdate || !systemState.job)
-		await setAutoUpdate(true)
+	if (!systemState.isSetAutoUpdate || !systemState.job) {
+		if (!(await setAutoUpdate(true))) return false
+	}
 	if (request !== tradingRequest) return false
 	if (!systemState.job || !systemState.isSetAutoUpdate)
 		throw new Error("历史数据调度创建失败，请检查数据更新日志")
@@ -357,6 +374,7 @@ const setAutoTrading = async (
 	}
 	activeConfig = config
 	systemState.isSetAutoTrading = true
+	publishSchedule()
 	logger.info("[scheduler] Plan A 策略调度已开启，券商委托未接入")
 	return true
 }
@@ -489,16 +507,12 @@ const setAutoMinData = (options: {
 	if (!options.isOn) {
 		pauseSelection("实时数据更新已暂停")
 		cancelMinDataScheduler()
+		publishSchedule()
 		return
 	}
 
 	setupMinDataScheduler()
+	publishSchedule()
 }
 
-export {
-	setAutoUpdate,
-	setAutoTrading,
-	setAutoMinData,
-	setupScheduler,
-	systemState,
-}
+export { setAutoUpdate, setAutoTrading, setAutoMinData, systemState }

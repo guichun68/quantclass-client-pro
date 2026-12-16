@@ -9,11 +9,9 @@
  */
 
 import { usePermissionCheck } from "@/renderer/hooks"
-import { useToggleAutoRealTrading } from "@/renderer/hooks/useToggleAutoRealTrading"
-import { isUpdatingAtom } from "@/renderer/store"
 import { accountKeyAtom } from "@/renderer/store/storage"
 import { userAtom } from "@/renderer/store/user"
-import { useAtomValue, useSetAtom } from "jotai"
+import { useAtomValue } from "jotai"
 import { toast } from "sonner"
 
 // -- 定义消息类型接口
@@ -32,8 +30,6 @@ const { toggleHandler } = window.electronAPI
 export const useHandleTimeTask = () => {
 	const { isMember } = useAtomValue(userAtom)
 	const { uuid, apiKey } = useAtomValue(accountKeyAtom)
-	const setIsUpdating = useSetAtom(isUpdatingAtom)
-	const { isAutoRocket, handleToggleAutoRocket } = useToggleAutoRealTrading()
 	const { checkWithToast } = usePermissionCheck()
 
 	return async (
@@ -59,8 +55,10 @@ export const useHandleTimeTask = () => {
 		const { pauseInfo, successInfo } = { ...DEFAULT_MESSAGES, ...messages }
 
 		try {
-			await toggleHandler(!isPause)
-			setIsUpdating(!isPause)
+			if (!(await toggleHandler(!isPause))) {
+				toast.error("数据更新调度未切换，请检查日志")
+				return false
+			}
 			toast.dismiss()
 
 			if (showToast) {
@@ -68,7 +66,6 @@ export const useHandleTimeTask = () => {
 					toast.info(pauseInfo, {
 						description: "自动更新会在本次更新结束后停止",
 					})
-					isAutoRocket && (await handleToggleAutoRocket(false))
 				} else {
 					toast.success(successInfo)
 				}
