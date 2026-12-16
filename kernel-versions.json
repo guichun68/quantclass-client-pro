@@ -15,6 +15,12 @@
 	],
 	"fusion": [
 		{
+			"version": "fusion_bin_3.2.0",
+			"label": "beta",
+			"release": "2026-12-16",
+			"sha256": "97a31c4dde17fe14e739814605057a01d3ca44cbe735c6528cad6a0b7e747e86"
+		},
+		{
 			"version": "fusion_bin_3.1.0f",
 			"label": "beta",
 			"release": "2026-12-09",
