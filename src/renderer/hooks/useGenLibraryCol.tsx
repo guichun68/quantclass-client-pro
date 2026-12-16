@@ -384,6 +384,23 @@ export const useGenLibraryColumn = (
 				)
 			},
 		},
+		{
+			accessorKey: "stock_timing",
+			header: "个股择时策略",
+			cell: ({ row }) => {
+				// 与 5.1 一致，只统计分区，旧版 stock_timing_list 不参与计数。
+				const regions = row.original.stock_timing
+				const count =
+					regions && typeof regions === "object"
+						? Object.keys(regions).length
+						: 0
+				return (
+					<span title="个股择时分区数量，旧版择时列表不计入">
+						{count || "无"}
+					</span>
+				)
+			},
+		},
 		...(hideOperationColumn
 			? []
 			: [
