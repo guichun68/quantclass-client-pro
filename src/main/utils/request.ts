@@ -8,11 +8,7 @@
  * See the LICENSE file and https://mariadb.com/bsl11/
  */
 
-import {
-	broadcastAuthSessionInvalid,
-	tokenStore,
-} from "@/main/lib/tokenStore.js"
-import logger from "@/main/utils/wiston.js"
+import { tokenStore } from "@/main/lib/tokenStore.js"
 import { BASE_URL } from "@/main/vars.js"
 
 // -- 统一请求封装（非 2xx 抛 ApiError，含 status + data）
@@ -114,18 +110,22 @@ const request = async <T = any>(
 ): Promise<T> => {
 	const url = buildUrl(path)
 	const token = await tokenStore.getAccessToken()
-	const headers = buildHeaders(undefined, token)
-	const serialized = serializeBody(body, headers)
-	const res = await fetch(url, { method, headers, body: serialized })
+	const send = (access: string | null) => {
+		const headers = buildHeaders(undefined, access)
+		const serialized = serializeBody(body, headers)
+		return fetch(url, { method, headers, body: serialized })
+	}
+	let res = await send(token)
+	if (res.status === 401 && token) {
+		const renewed = await tokenStore.getAccessToken({ force: true })
+		if (renewed && renewed !== token) {
+			await res.body?.cancel().catch(() => {})
+			res = await send(renewed)
+		}
+	}
 
 	if (!res.ok) {
 		const errBody = await parseErrorBody(res)
-		if (res.status === 401) {
-			logger.info(
-				`[request][debug][main] 401 path=${path} method=${method} tokenExists=${Boolean(token)}`,
-			)
-			broadcastAuthSessionInvalid()
-		}
 		throw new ApiError(
 			`Request failed: ${res.status} ${res.statusText}`,
 			res.status,

@@ -9,18 +9,9 @@
  */
 
 const { VITE_BASE_URL } = import.meta.env
-const { getAccessToken, rendererLog } = window.electronAPI
+const { getAccessToken, forceRefreshAccessToken } = window.electronAPI
 
 export const API_BASE = VITE_BASE_URL
-
-type SessionInvalidHandler = () => void | Promise<void>
-let sessionInvalidHandler: SessionInvalidHandler | null = null
-
-export const setSessionInvalidHandler = (
-	fn: SessionInvalidHandler | null,
-): void => {
-	sessionInvalidHandler = fn
-}
 
 // -- 统一请求封装（非 2xx 抛 ApiError，含 status + data）
 export class ApiError extends Error {
@@ -137,17 +128,17 @@ const request = async <T = any>(
 	const url = buildUrl(path)
 
 	const token = await getAccessToken()
-	const res = await doFetch(url, method, body, token)
+	let res = await doFetch(url, method, body, token)
+	if (res.status === 401 && token) {
+		const renewed = await forceRefreshAccessToken()
+		if (renewed && renewed !== token) {
+			await res.body?.cancel().catch(() => {})
+			res = await doFetch(url, method, body, renewed)
+		}
+	}
 
 	if (!res.ok) {
 		const errBody = await parseErrorBody(res)
-		if (res.status === 401) {
-			rendererLog(
-				"info",
-				`[request][debug][renderer] 401 path=${path} method=${method} tokenExists=${Boolean(token)}`,
-			)
-			if (sessionInvalidHandler) await sessionInvalidHandler()
-		}
 		throw new ApiError(
 			`Request failed: ${res.status} ${res.statusText}`,
 			res.status,
